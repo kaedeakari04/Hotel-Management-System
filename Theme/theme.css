@@ -1,0 +1,71 @@
+/*shared folder: use this for the light and dark theme toggle*/
+:root {
+  color-scheme: light dark;
+
+  --espresso: #2C1B0E;
+  --cocoa:    #40200c;
+  --stone:    #685543;
+  --almond:   #9E8975;
+  --ivory:    #F8F4EE;
+  --beige:    #EFE6DC;
+  --sand:     color-mix(in srgb, var(--almond) 45%, var(--ivory));
+
+  --ink:        light-dark(var(--espresso), var(--ivory));  
+  --muted:      light-dark(var(--stone),    color-mix(in srgb, var(--almond) 80%, var(--ivory)));
+  --page:       light-dark(var(--ivory),    var(--espresso)); 
+  --surface:    light-dark(#ffffff,         var(--cocoa));    
+  --field:      light-dark(#ffffff,         var(--espresso)); 
+  --tint:       light-dark(var(--beige),    var(--espresso)); 
+  --accent:     light-dark(var(--almond),   var(--stone));   
+  --line:       var(--muted);
+
+  --btn:        light-dark(var(--espresso), var(--ivory));
+  --btn-text:   light-dark(var(--ivory),    var(--espresso));
+
+  --tile:       light-dark(var(--cocoa),    var(--stone));
+  --tile-hover: var(--espresso);
+  --tile-text:  var(--ivory);
+
+  --page-edge:  light-dark(var(--sand),     var(--espresso));
+  --page-mid:   light-dark(var(--beige),    var(--cocoa));
+
+  --err: light-dark(#a3261f, #ff8f86);
+  --ok:  light-dark(#1f6b3a, #7fd69a);
+
+  --card: var(--surface);
+
+  --font-body:    Inter, system-ui, sans-serif;
+  --font-display: Lora, Georgia, serif;
+  --font-title:   'Libre Caslon Display', Georgia, serif;
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }
+
+*, *::before, *::after { box-sizing: border-box; }
+
+.theme-toggle {
+  position: fixed;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 8;                    
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  box-shadow: 0 2px 8px rgb(0 0 0 / .25);
+  cursor: pointer;
+}
+.theme-toggle:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.theme-toggle svg {
+  width: 20px; height: 20px;
+  fill: none; stroke: currentColor;
+  stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+.theme-toggle .sun { display: none; }
+:root[data-theme="dark"] .theme-toggle .sun  { display: block; }
+:root[data-theme="dark"] .theme-toggle .moon { display: none; }

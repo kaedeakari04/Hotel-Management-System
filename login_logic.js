@@ -142,4 +142,3 @@ els.form.addEventListener("submit", handleSubmit);
 document.addEventListener("DOMContentLoaded", () => {
     startSlideshow();
 });
-

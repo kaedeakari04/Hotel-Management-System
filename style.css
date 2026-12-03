@@ -1,32 +1,5 @@
-:root {
-  color-scheme: light dark;          
-  --ink:       light-dark(#2b1a0f, #f5ebe0);
-  --muted:     light-dark(#6e5a4a, #c4ae9a);
-  --card:      light-dark(#ffffff, #241a15);
-  --field:     light-dark(#ffffff, #2f221b);
-  --line:      light-dark(#6b4f3a, #a88b74);
-  --err:       light-dark(#a3261f, #ff8f86);
-  --ok:        light-dark(#1f6b3a, #7fd69a);
-  --btn:       light-dark(#2f1b0f, #e8c9a0);
-  --btn-text:  light-dark(#ffffff, #2b1a0f);
-
-  --bg1: #e8c9a0;
-  --bg2: #6a5348;
-  --bg3: #3b2d27;
-
-  
-  --font-body:    Inter, system-ui, sans-serif;
-  --font-display: Lora, Georgia, serif;
-}
-
-:root[data-theme="light"] { color-scheme: light; }
-:root[data-theme="dark"]  { color-scheme: dark; }
-
-
-*, *::before, *::after { box-sizing: border-box; }
-
 html {
-  padding-top:    env(safe-area-inset-top, 0px);     
+  padding-top:    env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
   scroll-padding-top: env(safe-area-inset-top, 0px);
 }
@@ -34,21 +7,20 @@ html {
 body {
   margin: 0;
   min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   place-items: center;
   padding: 24px 16px;
   font-family: var(--font-body);
   color: var(--ink);
-  background: linear-gradient(180deg, var(--bg1) 0%, var(--bg2) 45%, var(--bg3) 100%);
 
+  background: linear-gradient(180deg, var(--almond) 0%, var(--stone) 45%, var(--espresso) 100%);
 }
-
 
 h1, .sub, #msg, .help { text-align: center; }
 label, .sub, .help, .toggle { color: var(--muted); }
 input:focus-visible,
 button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-
 
 
 .card {
@@ -76,6 +48,9 @@ h1 {
   font-style: italic;
 }
 
+@media (max-width: 400px) {
+  .card { padding: 36px 24px 32px; }
+}
 
 .field { margin-bottom: 24px; }
 
@@ -98,7 +73,7 @@ input {
 }
 
 .pw { position: relative; }
-.pw input { padding-right: 64px; }      
+.pw input { padding-right: 64px; }
 
 .toggle {
   position: absolute;
@@ -111,7 +86,6 @@ input {
   font: 500 12px var(--font-body);
   cursor: pointer;
 }
-
 
 #msg {
   min-height: 20px;
@@ -138,7 +112,7 @@ input {
 #bg {
   position: fixed;
   inset: 0;
-  z-index: -1;                    
+  z-index: -1;                   
 }
 
 #bg .slide {
@@ -151,11 +125,11 @@ input {
 }
 #bg .slide.active { opacity: 1; }
 
-#bg::after {                     
+#bg::after {                    
   content: "";
   position: absolute;
   inset: 0;
-  background: rgb(43 26 15 / .25);
+  background: rgb(44 27 14 / .25);
 }
 
 @media (prefers-reduced-motion: reduce) {
