@@ -22,8 +22,8 @@ const TEXT = {
 };
 
 const ROLE_HOME = {
-  admin:        "/admin",
-  receptionist: "/front-desk",
+  admin:        null,   
+  receptionist: "../Receptionist/dashboard.html",
 };
 
 //for demo --to delete once db is done
@@ -86,6 +86,7 @@ async function handleSubmit(event) {
     }
 
     say(`Signed in as ${role}. Redirecting…`, "ok");
+    window.location.href = home;
 
   } catch {
     setLoading(false);
@@ -96,13 +97,13 @@ async function handleSubmit(event) {
 }
 
 const SLIDES = [
-  "./img/front.svg",
-  "./img/bedroom.svg",
-  "./img/lounge.svg",
-  "./img/parking.svg",
-  "./img/pool.svg",
-  "./img/pool_2.svg",
-  "./img/side.svg",
+  "../img/front.svg",
+  "../img/bedroom.svg",
+  "../img/lounge.svg",
+  "../img/parking.svg",
+  "../img/pool.svg",
+  "../img/pool_2.svg",
+  "../img/side.svg",
 ];
 const SLIDE_INTERVAL_MS = 6000;    
 
