@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oakhaven | New Guest Registration</title>
+<link rel="stylesheet" href="style.css">
+<script src="fit.js"></script>
+<link rel="icon" href="logo.png">
+</head>
+<body class="reg-page">
+<header class="topbar">
+  <img class="logo" src="logo.png" alt="Oakhaven Hotel &amp; Suites logo">
+  <h1>Oakhaven</h1>
+  <h2>New Guest Registration</h2>
+  <a href="dashboard.html">&larr; Dashboard</a>
+</header>
+<form id="guestForm">
+  <div class="section-title"><span>1</span><h3>Guest Information</h3></div>
+  <div class="section-body">
+    <p class="label">Guest ID</p>
+    <div class="guest-id"><strong id="guestId"></strong><em>Auto-generated</em></div>
+    <div class="grid">
+      <div class="field "><label for="firstName">First Name</label><input id="firstName" name="firstName" placeholder="Enter First Name" required></div>
+      <div class="field "><label for="middleName">Middle Name (optional)</label><input id="middleName" name="middleName" placeholder="Enter Middle Name"></div>
+      <div class="field "><label for="lastName">Last Name</label><input id="lastName" name="lastName" placeholder="Enter Last Name" required></div>
+      <div class="field"><span class="label">Gender</span><div class="radios">
+        <label><input type="radio" name="gender" value="Male" required>Male</label>
+        <label><input type="radio" name="gender" value="Female">Female</label>
+        <label><input type="radio" name="gender" value="Other">Other</label>
+      </div></div>
+      <div class="field "><label for="birthDate">Date of Birth</label><input id="birthDate" name="birthDate" type="text" required data-picker="past" placeholder="MM / DD / YYYY" inputmode="none" autocomplete="off"></div>
+      <div class="field "><label for="nationality">Nationality</label><input id="nationality" name="nationality" placeholder="e.g. Filipino" required></div>
+    </div>
+  </div>
+  <div class="section-title"><span>2</span><h3>Contact Information</h3></div>
+  <div class="section-body">
+    <div class="grid">
+      <div class="field "><label for="guestEmail">Email Address</label><input id="guestEmail" name="guestEmail" type="email" placeholder="name@gmail.com" required></div>
+      <div class="field "><label for="phone">Contact Number</label><input id="phone" name="phone" type="tel" placeholder="+63 900 000 0000" pattern="[+]?[0-9 \-]{{7,20}}" required></div>
+    </div>
+    <hr>
+    <p class="subhead"><b>Home Address</b></p>
+    <div class="grid">
+      <div class="field full"><label for="street">Street / House Number</label><input id="street" name="street" placeholder="Enter street / house number" required></div>
+      <div class="field "><label for="city">City / Municipality</label><input id="city" name="city" placeholder="Enter City" required></div>
+      <div class="field"><label for="province">Province</label><select id="province" name="province" required><option value="">Select Province</option><option>Metro Manila</option><option>Abra</option><option>Albay</option><option>Bataan</option><option>Batangas</option><option>Benguet</option><option>Bohol</option><option>Bulacan</option><option>Cagayan</option><option>Camarines Sur</option><option>Cavite</option><option>Cebu</option><option>Davao del Sur</option><option>Ilocos Norte</option><option>Ilocos Sur</option><option>Iloilo</option><option>Isabela</option><option>Laguna</option><option>La Union</option><option>Leyte</option><option>Negros Occidental</option><option>Nueva Ecija</option><option>Palawan</option><option>Pampanga</option><option>Pangasinan</option><option>Quezon</option><option>Rizal</option><option>Sorsogon</option><option>Tarlac</option><option>Zambales</option><option>Other / Not applicable</option></select></div>
+      <div class="field"><label for="country">Country</label><select id="country" name="country" required><option>Philippines</option><option>Australia</option><option>Canada</option><option>China</option><option>Japan</option><option>Singapore</option><option>South Korea</option><option>United Kingdom</option><option>United States</option><option>Other</option></select></div>
+      <div class="field "><label for="zip">ZIP Code</label><input id="zip" name="zip" placeholder="e.g. 4024" inputmode="numeric" required></div>
+    </div>
+  </div>
+  <div class="section-title"><span>3</span><h3>ID Verification</h3></div>
+  <div class="section-body">
+    <div class="grid three">
+      <div class="field"><label for="idType">ID Type</label><select id="idType" name="idType" required><option>Driver’s License</option><option>Passport</option><option>PhilSys National ID</option><option>UMID</option><option>SSS ID</option><option>PRC ID</option><option>Postal ID</option><option>Voter’s ID</option></select></div>
+      <div class="field "><label for="idNumber">ID Number</label><input id="idNumber" name="idNumber" placeholder="Enter ID number" required></div>
+      <div class="field "><label for="idExpiry">ID Expiration date (If applicable)</label><input id="idExpiry" name="idExpiry" type="text" data-picker="future" placeholder="MM / DD / YYYY" inputmode="none" autocomplete="off"></div>
+    </div>
+    <div class="id-actions">
+      <button type="button" class="btn btn-dark" id="uploadBtn">Upload ID Image</button>
+      <button type="button" class="btn btn-dark" id="cameraBtn">Take Photo of ID</button>
+    </div>
+    <input type="file" id="fileInput" accept="image/jpeg,image/png" hidden>
+    <div class="preview">
+      <p id="placeholder">ID PICTURE PREVIEW</p>
+      <video id="video" autoplay playsinline hidden></video>
+      <img id="photo" alt="ID preview" hidden>
+    </div>
+    <p class="note">Accepted: JPG, PNG (max 5 MB). Required before saving.</p>
+    <p class="error" id="idError" hidden></p>
+    <div class="image-buttons">
+      <button type="button" class="btn" id="retakeBtn" disabled>Retake Photo</button>
+      <button type="button" class="btn" id="replaceBtn" disabled>Replace Image</button>
+      <button type="button" class="btn" id="removeBtn" disabled>Remove Image</button>
+    </div>
+  </div>
+  <div class="section-title"><span>4</span><h3>Additional Information</h3></div>
+  <div class="section-body">
+    <div class="field"><label for="notes">Guest Notes / Remarks</label>
+      <textarea id="notes" name="notes" placeholder="Allergies, special preferences, or other remarks."></textarea></div>
+    <hr>
+    <div class="form-actions">
+      <button type="reset" class="btn">Clear Form</button>
+      <button type="submit" class="btn btn-dark">Save Guest</button>
+    </div>
+  </div>
+</form>
+<div class="overlay" id="overlay" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <h4 id="modalTitle">Do you want to proceed to Room Reservation?</h4>
+    <div class="form-actions">
+      <button type="button" class="btn" id="noBtn">No, Just Save New Guest</button>
+      <button type="button" class="btn" id="yesBtn">Yes</button>
+    </div>
+  </div>
+</div>
+<script src="script.js"></script>
+<script src="datepicker.js"></script>
+</body>
+</html>
