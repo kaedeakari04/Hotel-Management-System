@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oakhaven | Create Reservation / Walk-in</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="reservation.css">
+<script src="fit.js"></script>
+<link rel="icon" href="logo.png">
+  <link rel="stylesheet" href="oak-nav.css">
+</head>
+<body class="rsv">
+<script src="nav.js" data-active="reservations"></script>
+<main>
+<h1>Create Reservation / Walk-in</h1>
+<div class="create">
+<section class="panel"><h2>1. Guest</h2><div class="field row"><label for="guestSearch">Search guest (name / contact)</label><input id="guestSearch" type="search" autocomplete="off"></div>
+<p class="row"><a class="btn btn-dark center" href="register.html">+ Register new guest</a></p><div id="guestList"></div></section>
+<section class="panel"><h2>2. Stay, room type &amp; rate plan</h2><form id="stay"><div class="row two"><div class="field"><label for="in">Check-in date (2:00 PM)</label><input id="in" data-picker="future" inputmode="none" autocomplete="off"></div><div class="field"><label for="out">Check-out date (12:00 noon)</label><input id="out" data-picker="future" inputmode="none" autocomplete="off"></div></div>
+<div class="row three"><div class="field"><label for="adults">Adults</label><input id="adults" type="number" min="0" max="12"></div><div class="field"><label for="young">Children under 6 (free)</label><input id="young" type="number" min="0" max="12"></div><div class="field"><label for="older">Children 6 and above</label><input id="older" type="number" min="0" max="12"></div></div>
+<p class="tip" id="tip" role="status"></p><div id="types"></div>
+<p>Rate plan</p><div class="plans" id="plans"></div>
+<div class="row two"><div class="field"><label for="room">Assigned room</label><select id="room"></select></div><div class="field"><label for="extra">Extra guest (0 if none)</label><input id="extra" value="0" type="number" min="0" max="12"></div></div>
+<div class="back"><button type="button" class="btn" id="clear">Clear</button></div></form></section>
+<section class="panel bill"><h2>Bill (computed)</h2><div id="bill" style="display:block;padding:0"></div>
+<h2 class="center">Amenities and Services?</h2><div class="row two"><button class="btn" id="no">No</button><button class="btn btn-dark" id="yes">Yes</button></div></section>
+</div>
+</main>
+<script src="script.js"></script>
+<script src="reservation.js"></script>
+<script src="datepicker.js"></script>
+</body>
+</html>

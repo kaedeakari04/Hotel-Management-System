@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Check-in | Oakhaven</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@400;500;600;700&family=Roboto+Slab:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="frontdesk-base.css">
+  <link rel="stylesheet" href="oakhaven-reference.css">
+  <link rel="stylesheet" href="oak-nav.css">
+  <script src="fit.js"></script>
+</head>
+<body class="reference-page checkin-reference">
+<script src="nav.js" data-active="checkin"></script>
+<main class="page reference-main">
+  <h1>Check-in</h1>
+  <div class="checkin-reference-grid">
+    <section class="panel p-find" aria-labelledby="findTitle">
+      <h2 id="findTitle">Check in: reservation</h2>
+      <label for="resNo">Find by Reservation number</label>
+      <input type="text" id="resNo" value="RSV-1052" placeholder="RSV-1052" autocomplete="off" spellcheck="false">
+      <div id="result" class="result-card is-empty" aria-live="polite">Enter a reservation number to find a guest.</div>
+      <button type="button" id="confirmBtn" class="btn btn-dark btn-block" disabled>Confirm Check-in</button>
+      <p id="formMsg" class="msg" role="status"></p>
+    </section>
+
+    <section class="panel p-arrivals" id="arrivals" aria-labelledby="arrTitle">
+      <h2 id="arrTitle">Arrival list, <span id="arrDate">Today</span></h2>
+      <div class="table-wrap arrivals-table-wrap">
+        <table>
+          <thead><tr><th>Reservation number</th><th>Guest</th><th>Room type</th><th>Status</th></tr></thead>
+          <tbody id="arrivalRows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel p-inhouse" id="inhouse" aria-labelledby="houseTitle">
+      <h2 id="houseTitle">In-House guest</h2>
+      <div class="table-wrap inhouse-table-wrap">
+        <table>
+          <thead><tr><th>Reservation number</th><th>Guest</th><th>Room</th><th>Check-out date</th><th>Action</th></tr></thead>
+          <tbody id="houseRows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel p-move" aria-labelledby="moveTitle">
+      <h2 id="moveTitle">Need to move a guest?</h2>
+      <div class="move-body">
+        <p class="move-text" id="moveText">Select Transfer beside an in-house guest.</p>
+        <button type="button" id="moveBtn" class="btn btn-dark btn-block" disabled>Confirm Transfer</button>
+      </div>
+    </section>
+  </div>
+  <div class="page-actions"><a class="btn btn-brown" href="reservation-dashboard.html">Back</a></div>
+</main>
+<dialog id="doneDialog" aria-labelledby="doneTitle">
+  <div class="dialog-body"><div class="dialog-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5 9.5 18 20 6.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div><h2 id="doneTitle">Checked in</h2><p id="doneText"></p></div></div>
+  <div class="dialog-actions"><form method="dialog"><button class="btn" autofocus>Back to arrivals</button></form></div>
+</dialog>
+<script src="frontdesk-data.js"></script>
+<script src="check-in.js"></script>
+</body>
+</html>

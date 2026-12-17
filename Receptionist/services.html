@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oakhaven | Services</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="reservation.css"><link rel="stylesheet" href="payment.css"><link rel="stylesheet" href="services.css">
+<script src="fit.js"></script>
+<link rel="icon" href="logo.png">
+  <link rel="stylesheet" href="oak-nav.css">
+</head>
+<body class="rsv fix">
+<script src="nav.js" data-active="services"></script>
+<main>
+<h1>Services</h1>
+<div class="create svc-grid">
+<section class="panel guest svc-rooms"><h2>Select Room</h2>
+<div class="field"><label for="guestSearch">Search</label><input id="guestSearch" placeholder="Guest name / Reservation ID / Room" autocomplete="off"></div>
+<div class="svc-roomlist" id="rooms"></div></section>
+
+<section class="panel svc-add"><h2>Add guest request</h2>
+<div class="svc-head none" id="head">Select a room first.</div>
+<div class="svc-box" id="items"></div>
+<div class="svc-qtyrow"><label for="qty">Quantity</label><input id="qty" type="number" min="0" max="20" value="0" disabled></div>
+<label class="svc-notelabel" for="note">Note (required if Other)</label>
+<textarea class="svc-note" id="note" maxlength="200" placeholder="e.g. guest called at 8:00 PM, prefers evening slot"></textarea>
+<p class="msg-line" id="msg" role="status"></p>
+<button class="btn btn-dark svc-add" id="add" disabled>Add request</button></section>
+
+<section class="panel svc-side"><h2 aria-hidden="true">&nbsp;</h2>
+<div id="reqs"></div>
+<div class="svc-spacer"></div>
+<div class="svc-actions"><a class="btn btn-dark" id="toPay" href="#" aria-disabled="true">Continue to Payment</a><button class="btn" id="cancel">Cancel</button></div>
+<div class="svc-spacer"></div></section>
+</div>
+<div class="back"><a class="btn btn-dark" href="reservation-dashboard.html">Back</a></div>
+</main>
+<script src="frontdesk-data.js"></script>
+<script src="services.js"></script>
+</body>
+</html>

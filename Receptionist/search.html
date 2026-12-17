@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oakhaven | Search Rooms</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="reservation.css">
+<script src="fit.js"></script>
+<link rel="icon" href="logo.png">
+  <link rel="stylesheet" href="oak-nav.css">
+</head>
+<body class="rsv">
+<script src="nav.js" data-active="reservations"></script>
+<main>
+<h1>Search Rooms &amp; Availability</h1>
+<div class="row two">
+<section class="panel"><h2>Search criteria</h2><form id="stay">
+<div class="row"><div class="field"><label for="in">Check-in date (2:00 PM)</label><input id="in" data-picker="future" inputmode="none" autocomplete="off"></div><div class="field"><label for="out">Check-out date (12:00 noon)</label><input id="out" data-picker="future" inputmode="none" autocomplete="off"></div></div>
+<div class="row three"><div class="field"><label for="adults">Adults</label><input id="adults" type="number" min="0" max="12"></div><div class="field"><label for="young">Children under 6 (free)</label><input id="young" type="number" min="0" max="12"></div><div class="field"><label for="older">Children 6 and above</label><input id="older" type="number" min="0" max="12"></div></div>
+<div class="row two"><button type="button" class="btn btn-dark" id="clear">Clear</button><button type="submit" class="btn btn-dark">Search Rooms</button></div>
+</form></section>
+<section class="panel"><h2>Available room types</h2><p class="tip" id="tip" role="status"></p>
+<table><thead><tr><th>Room type</th><th>Max guests</th><th>Rooms left</th><th>Starting price</th><th></th></tr></thead><tbody id="results"></tbody></table>
+<p class="fine">Prices exclude 10% service charge and 12% VAT (added in the bill).<br>A booking cannot exceed the room type's maximum guests.</p></section>
+</div>
+<section class="panel"><h2>Availability Calendar</h2>
+<div class="calbar"><label for="typeFilter">Room type</label><select id="typeFilter"><option value="">All rooms</option></select><span>Click a date for check-in, then a later date for check-out.</span></div><div class="legend"><span><i class="available"></i>Available</span><span><i class="reserved"></i>Reserved</span><span><i class="occupied"></i>Occupied</span><span><i class="out"></i>Out of Service</span></div><div class="scroll"><div class="cal" id="cal"></div></div></section>
+</main>
+<script src="script.js"></script>
+<script src="reservation.js"></script>
+<script src="datepicker.js"></script>
+</body>
+</html>

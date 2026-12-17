@@ -1,0 +1,110 @@
+/* Layout of Create Reservation, Amenities and Payment, measured from the Canva draft (1920x1080) */
+.fix main { padding: 0 28px 33px; }
+.fix h1 { height: 111px; line-height: 111px; margin: 0 6px; }
+.fix .panel { border-radius: 6px; padding: 18px 22px; min-height: 828px; }
+.fix h2 { font-size: 24px; padding-bottom: 10px; margin-bottom: 14px; }
+.fix .btn { border-radius: 12px; font-size: 18px; padding: 8px 12px; text-decoration: none; }
+.fix .create { display: grid; grid-template-columns: 538fr 752fr 538fr; gap: 18px; align-items: stretch; }
+.fix .field label { font-size: 16px; margin-bottom: 4px; }
+.fix .field input, .fix .field select { height: 44px; font-size: 18px; margin: 0; }
+
+/* Create Reservation */
+.guest .reg { display: grid; place-items: center; height: 74px; margin: 18px 0 19px; font-size: 26px; }
+.guest #guestSearch { padding-right: 46px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232e1b10' stroke-width='2'%3E%3Ccircle cx='10' cy='10' r='7'/%3E%3Cpath d='m15 15 6 6'/%3E%3C/svg%3E") right 10px center / 28px no-repeat; }
+.guest .card { min-height: 157px; margin-bottom: 20px; padding: 28px 30px; color: var(--muted); font-size: 17px; line-height: 1.6; }
+.guest .card b { color: #000; margin-bottom: 8px; }
+.stay .dates { gap: 54px; margin-bottom: 12px; }
+.stay .row.three { gap: 24px; margin-bottom: 16px; }
+.stay #types .card { width: calc(100% - 70px); margin: 0 auto 15px; min-height: 96px; }
+.stay #types .card i { font-weight: 700; font-size: 19px; }
+.ratebox { margin: 0 35px; border-block: 2px solid #c5b6a9; padding: 6px 0 12px; color: var(--muted); }
+.fix .plans { gap: 27px; margin: 2px 0 0; }
+.fix .plans .btn { height: 41px; font-size: 16px; font-weight: 400; }
+.fix .plans .btn-dark { font-weight: 700; }
+.stay .assign { grid-template-columns: 252px 295px; gap: 65px; margin: 16px 35px 0; align-items: center; }
+.fix .roombox { background: var(--dark); border: 4px solid var(--brown); border-radius: 12px; padding: 7px 10px 10px; }
+.fix .roombox label { color: var(--cream); font-weight: 700; font-size: 13px; }
+.fix .roombox select { height: 34px; background: var(--dark); color: var(--cream); border: 2px solid var(--tan); }
+.fix .back { margin-top: 14px; justify-content: flex-end; }
+.fix .btn.clear { width: 107px; height: 42px; background: var(--tan); color: #fff; border-color: var(--muted); border-radius: 4px; }
+.fix .bill #bill { padding-top: 14px; }
+.fix .bill #bill > div { padding: 17px 0; }
+.fix .bill #bill > .total { padding: 18px 8px; margin: 22px 0 54px; }
+.fix .ask { border: 0; text-align: center; margin-bottom: 40px; }
+.yesno { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; padding: 0 18px; }
+.fix .yesno .btn { height: 70px; font-size: 24px; }
+
+/* Amenities */
+.split { display: grid; grid-template-columns: 1297fr 538fr; gap: 29px; }
+.choose h2 { margin: -4px 30px 32px -8px; padding-left: 0; }
+.items { display: grid; grid-template-columns: repeat(3, minmax(0, 381px)); gap: 17px; padding-left: 36px; }
+.item { border: 2px solid #000; border-radius: 10px; background: var(--cream); padding: 10px 13px 12px; min-height: 347px; font-size: 19px; }
+.pic { height: 155px; background: var(--beige) center / cover no-repeat; margin-bottom: 16px; }
+.item > b, .item > small { display: block; padding: 0 10px; }
+.item > b { font-size: 19px; margin-bottom: 6px; }
+.item { line-height: 1.35; }
+.qty { display: flex; justify-content: space-between; align-items: center; padding: 0 20px 0 10px; margin: 20px 0 10px; }
+.qty span { display: flex; align-items: center; }
+.qty em { width: 52px; text-align: center; font-style: normal; font-weight: 700; }
+.qty button { width: 36px; height: 34px; border-radius: 10px; border: 1px solid #000; background: #fff; font-size: 18px; }
+.qty button.plus { background: var(--muted); color: #fff; }
+.item > small { color: #14330c; font-size: 19px; padding: 0 10px; }
+.item > span { display: block; padding: 0 10px; }
+.chosen .who { font-size: 19px; margin: -8px 4px 46px; line-height: 1.3; }
+.chosen table th { padding: 11px 28px; font-size: 17px; }
+.chosen table td { padding: 20px 14px; border-bottom-color: #c5b6a9; }
+.chosen .sums { margin: 46px 4px 20px; }
+.chosen .sums .line { border: 0; padding: 4px 0; font-size: 19px; }
+.fix .btn.big { display: block; width: 418px; max-width: 100%; height: 67px; margin: 0 auto 18px; font-size: 25px; border-width: 4px; border-color: var(--brown); }
+.chosen .line.total { padding: 20px 0; margin: 0 4px 58px; }
+
+/* Payment */
+.line { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--beige); }
+.line.total { font: 700 24px Lora, serif; color: var(--muted); border-block: 2px solid #c5b6a9; margin: 10px 0 0; }
+.due .head { display: grid; grid-template-columns: 3fr 2fr; background: var(--beige); border-radius: 14px; padding: 18px 22px; margin: 28px 6px 36px; font-weight: 700; color: var(--muted); }
+.due #items .line { align-items: center; min-height: 85px; font-size: 19px; border-bottom: 2px solid #c5b6a9; padding: 10px 22px 10px 8px; }
+.due #items .line span:first-child { max-width: 62%; }
+.fix .senior { margin: 44px 8px 0; }
+.fix .senior label { font-size: 19px; color: var(--dark); margin-bottom: 8px; }
+.due #due { margin-top: 36px; }
+.due #due .line { border: 0; padding: 4px 8px; font-size: 19px; }
+.due #due .line.total { border-top: 2px solid #c5b6a9; padding-top: 18px; font-size: 24px; }
+.textlink { display: block; margin: 24px auto 0; border: 0; background: none; color: var(--muted); text-decoration: underline; font-size: 15px; }
+.collect h2 { margin: -4px 18px 42px; }
+.methods { display: grid; grid-template-columns: repeat(3, 167px); justify-content: space-between; padding: 0 43px 40px; margin: 0 16px 24px; border-bottom: 2px solid #c5b6a9; }
+.fix .methods .btn { height: 52px; }
+.linkrow { display: flex; justify-content: space-between; align-items: center; padding: 0 64px 0 27px; }
+.fix .linkrow > .btn { width: 355px; height: 52px; }
+.state { display: flex; flex-direction: column; align-items: center; gap: 4px; font-weight: 700; color: #000; }
+.fix .state .pill { min-width: 146px; }
+.fix .pill.available { background: #437a00; color: #b9f08a; }
+.qr { height: 380px; margin: 24px 25px 0; border: 3px dashed var(--muted); border-radius: 40px; background: var(--cream); display: grid; place-items: center; font-weight: 700; font-size: 30px; }
+.valid { text-align: center; font-size: 13px; margin: 5px 0 16px; }
+.foot { display: flex; justify-content: space-between; align-items: center; border-top: 2px solid #c5b6a9; margin: 0 12px; padding: 34px 34px 0; }
+.fix .foot .btn { width: 222px; height: 41px; font-size: 15px; }
+.foot .textlink { margin: 0; }
+.side { display: flex; flex-direction: column; gap: 11px; }
+.fix .panel.receipt { min-height: 0; flex: 1; }
+.receipt h2 { display: flex; justify-content: space-between; margin: 6px 0 8px; }
+.receipt h3 { font: 700 23px Lora, serif; color: var(--muted); border-top: 2px solid #c5b6a9; margin-top: 8px; padding-top: 12px; }
+.receipt .line { border: 0; padding: 3px 2px; font-size: 16px; text-align: right; }
+.receipt .line.sub { font-weight: 700; font-size: 14px; padding-block: 7px; }
+.receipt .line.total { border-top: 2px solid #c5b6a9; padding-top: 18px; margin-top: 12px; font-size: 24px; }
+#after { background: #5c4e42; border: 2px solid var(--tan); border-radius: 6px; padding: 10px; }
+.pair { display: grid; grid-template-columns: 186px 186px; justify-content: center; gap: 27px; }
+.fix #after .btn { height: 39px; font-size: 15px; display: grid; place-items: center; }
+.fix #after > .pair .btn { background: transparent; color: #fff; border: 3px solid var(--beige); }
+.checkin { border-top: 4px solid var(--tan); margin: 10px -10px 0; padding-top: 6px; text-align: center; }
+.checkin h3 { color: #fff; font-style: italic; margin-bottom: 8px; }
+#unpaid .line { text-decoration: none; color: var(--dark); }
+@media (max-width: 900px) {
+  .fix .create, .split, .items { grid-template-columns: 1fr; }
+  .items { padding: 0; }
+  .methods { grid-template-columns: repeat(3, 1fr); gap: 8px; padding-inline: 0; }
+  .linkrow, .foot { flex-wrap: wrap; gap: 12px; padding-inline: 0; }
+}
+@media print {
+  .nav, .fix h1, .due, .collect, #after, .toast { display: none !important; }
+  .fix .create { grid-template-columns: 1fr; }
+  .fix .panel { min-height: 0; }
+}

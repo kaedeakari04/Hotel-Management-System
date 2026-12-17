@@ -7,14 +7,10 @@
 <link rel="stylesheet" href="style.css">
 <script src="fit.js"></script>
 <link rel="icon" href="logo.png">
+  <link rel="stylesheet" href="oak-nav.css">
 </head>
 <body class="reg-page">
-<header class="topbar">
-  <img class="logo" src="logo.png" alt="Oakhaven Hotel &amp; Suites logo">
-  <h1>Oakhaven</h1>
-  <h2>New Guest Registration</h2>
-  <a href="dashboard.html">&larr; Dashboard</a>
-</header>
+<script src="nav.js" data-active="reservations"></script>
 <form id="guestForm">
   <div class="section-title"><span>1</span><h3>Guest Information</h3></div>
   <div class="section-body">
@@ -37,7 +33,7 @@
   <div class="section-body">
     <div class="grid">
       <div class="field "><label for="guestEmail">Email Address</label><input id="guestEmail" name="guestEmail" type="email" placeholder="name@gmail.com" required></div>
-      <div class="field "><label for="phone">Contact Number</label><input id="phone" name="phone" type="tel" placeholder="+63 900 000 0000" pattern="[+]?[0-9 \-]{{7,20}}" required></div>
+      <div class="field "><label for="phone">Contact Number</label><input id="phone" name="phone" type="tel" placeholder="+63 900 000 0000" required></div>
     </div>
     <hr>
     <p class="subhead"><b>Home Address</b></p>

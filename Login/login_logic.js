@@ -70,6 +70,8 @@ async function handleSubmit(event) {
   const email    = els.email.value.trim().toLowerCase();
   const password = els.password.value;
 
+  const locked = Number(localStorage.getItem('lockedUntil')) - Date.now();
+  if (locked > 0) return say(`Too many attempts. Try again in ${Math.ceil(locked / 60000)} minute(s).`, "err");
   const problem = validate(email, password);
   if (problem) return say(problem, "err");
 
@@ -85,16 +87,23 @@ async function handleSubmit(event) {
       return say(TEXT.unknownRole, "err");
     }
 
+    sessionStorage.setItem("role", role);
+    localStorage.removeItem("fails");
     say(`Signed in as ${role}. Redirecting…`, "ok");
     window.location.href = home;
 
   } catch {
     setLoading(false);
     say(TEXT.badLogin, "err");
+    const fails = Number(localStorage.getItem('fails')) + 1;
+    localStorage.setItem('fails', fails % 5);
+    if (fails >= 5) { localStorage.setItem('lockedUntil', Date.now() + 5 * 60000); say('Too many attempts. Sign in is locked for 5 minutes.', "err"); }
     els.password.value = "";
     els.password.focus();
   }
 }
+
+sessionStorage.removeItem("role"); // opening this page signs out
 
 const SLIDES = [
   "../img/front.svg",
