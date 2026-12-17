@@ -109,3 +109,26 @@
 
 @media (max-width: 1100px) { .hk { grid-template-columns: 1fr; } .hk-side { position: static; } .sums { grid-template-columns: 1fr 1fr; } .two-col, .detgrid { grid-template-columns: 1fr; } .grid2 { grid-template-columns: 1fr; } }
 @media print { .oak-topbar, .hk-side, .btnrow, .toast { display: none !important; } }
+
+.hk { display: block !important; padding: 0 18px 24px; }
+.hk > #view > h1,
+.hk .top h1 { margin: 0; font-size: 44px; }
+.hk .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 20px 14px 18px; flex-wrap: wrap; }
+.hk .sums { margin-bottom: 18px; }
+.hk .panel { margin-bottom: 18px; }
+.hk .scroll { max-height: 470px; overflow: auto; }
+
+.oak-nav .count { margin-left: 8px; min-width: 22px; padding: 1px 8px; border-radius: 20px; background: #e9c88f; color: #2b1a12; font-size: 13px; font-weight: 700; text-align: center; display: inline-block; }
+/* Legend under the tables (Cleaning / Room / Urgency / Status): one group per line, label on the left, pills spaced out */
+.hk-legend { display: flex; flex-direction: column; gap: 12px; margin-top: 22px; padding-top: 16px; border-top: 1px solid #e4d9ce; }
+.hk-legend > span { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+.hk-legend b { min-width: 92px; font-size: 16px; color: var(--muted); }
+.hk-legend .pill { font-size: 14px; padding: 4px 16px; }
+.hk .pager { margin-bottom: 4px; }
+
+/* Dialog stays centered (a global margin reset was pushing it to the top-left) */
+.hk dialog { margin: auto; }
+
+/* Wider search box (placeholder was cut off) and smaller "No photo" text in table thumbnails */
+.tools input[type=search] { min-width: 340px; }
+.photo.sm { font-size: 10px; text-align: center; }

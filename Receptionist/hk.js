@@ -1,4 +1,4 @@
-/* hk.js - Housekeeping module (Cleaning Status, Repair Requests, Incident Reports, Lost & Found).
+/* hk.js - Housekeeping module (Incident Reports, Lost & Found).
    Needs frontdesk-data.js with FrontDesk.rooms() and FrontDesk.setRoomStatus() (see the 2-line patch).
    Its own data lives in localStorage "oakhaven_housekeeping_v1"; room status is shared with Check-in / Check-out. */
 (() => {
@@ -19,15 +19,7 @@
 
   /* ---------- storage ---------- */
   const seed = () => ({
-    n: { CL: 0, REP: 14, INC: 6, LF: 45 }, draft: {}, tasks: [],
-    repairs: [
-      { id: "REP-14", room: 202, item: "Aircon not cooling", category: "Appliance", desc: "Not cooling, makes noise", urgency: "High", status: "In Progress", assigned: "Joel", oos: false, by: "Ana R.", at: ago(2), hist: [[ago(2), "Submitted by Ana R."], [ago(1.8), "Assigned to Joel"]] },
-      { id: "REP-13", room: 305, item: "Damaged chair", category: "Furniture", desc: "Leg is loose", urgency: "Normal", status: "Completed", assigned: "Joel", oos: false, by: "Ana R.", at: ago(30), hist: [[ago(30), "Submitted by Ana R."], [ago(26), "Completed"]] },
-      { id: "REP-12", room: 402, item: "Lamp not working", category: "Electrical", desc: "Bedside lamp has no power", urgency: "Low", status: "Pending", assigned: "", oos: false, by: "Ana R.", at: ago(5), hist: [[ago(5), "Submitted by Ana R."]] },
-      { id: "REP-11", room: 103, item: "Faucet leak", category: "Plumbing", desc: "Drips under the sink", urgency: "High", status: "Pending", assigned: "", oos: false, by: "Ana R.", at: ago(6), hist: [[ago(6), "Submitted by Ana R."]] },
-      { id: "REP-10", room: 204, item: "TV remote", category: "Appliance", desc: "Remote missing", urgency: "Low", status: "Completed", assigned: "Ken", oos: false, by: "Ana R.", at: ago(50), hist: [[ago(50), "Submitted by Ana R."], [ago(48), "Completed"]] },
-      { id: "REP-09", room: 405, item: "Door lock", category: "Facility", desc: "Lock jams", urgency: "Emergency", status: "In Progress", assigned: "Joel", oos: true, by: "Ana R.", at: ago(8), hist: [[ago(8), "Submitted by Ana R."], [ago(7.5), "Assigned to Joel"]] },
-    ],
+    n: { INC: 6, LF: 45 }, draft: {},
     incidents: [
       { id: "INC-06", loc: "Lobby", room: null, type: "Injury", urgency: "High", status: "Resolved", details: "Guest slipped near the entrance", oos: false, at: ago(28), by: "Ana R." },
       { id: "INC-05", loc: "Room 402", room: 402, type: "Guest complaint", urgency: "Normal", status: "Resolved", details: "Noise complaint from next room", oos: false, at: ago(27), by: "Ana R." },
@@ -46,7 +38,7 @@
   let mem = null;
   const get = () => {
     if (mem) return mem;
-    try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.tasks && s.repairs && s.incidents && s.found) { s.draft = s.draft || {}; return (mem = s); } } catch (e) { /* fall through */ }
+    try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.incidents && s.found && s.n) { s.draft = s.draft || {}; return (mem = s); } } catch (e) { /* fall through */ }
     return (mem = seed());
   };
   const put = () => { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch (e) { toast("Could not save. Check the browser storage."); } };
@@ -79,45 +71,22 @@
   });
 
   /* ---------- rooms (shared with check-in / check-out) ---------- */
-  const reservedSet = () => new Set(FD.arrivals().map((a) => a.room));
-  const stateOf = (r, rs) => (r.status === "available" && rs.has(r.no) ? "reserved" : r.status);
   const roomInfo = (no) => FD.rooms().find((r) => r.no === Number(no));
   const setOos = (no) => { const r = roomInfo(no); if (!r || r.status === "occupied") return false; FD.setRoomStatus(Number(no), "out-of-service"); return true; };
-  const release = (no, exceptId) => { // back to Available only if nothing else still holds the room
-    const S = get(), r = roomInfo(no);
-    const held = S.repairs.some((x) => x.room === no && x.oos && x.status !== "Completed" && x.id !== exceptId) || S.incidents.some((x) => x.room === no && x.oos && x.status !== "Resolved" && x.id !== exceptId);
+  const release = (no, exceptId) => { // back to Available only if no other open incident still holds the room
+    const r = roomInfo(no);
+    const held = get().incidents.some((x) => x.room === no && x.oos && x.status !== "Resolved" && x.id !== exceptId);
     if (r && r.status === "out-of-service" && !held) FD.setRoomStatus(no, "available");
   };
-  const tasksOf = (no) => get().tasks.filter((t) => t.room === no).sort((a, b) => b.at.localeCompare(a.at));
-  const openTask = (no) => tasksOf(Number(no)).find((t) => t.status !== "Ready") || null;
-  function sync() { // every room set to "cleaning" by check-out or transfer gets a task
-    const S = get();
-    FD.rooms().forEach((r) => {
-      if (r.status === "cleaning" && !openTask(r.no)) S.tasks.push({ id: "CL-" + pad(++S.n.CL, 3), room: r.no, status: "Pending", assigned: "", rush: false, reason: "After check-out", note: "", at: iso(), since: iso(), msgs: [] });
-    });
-    put();
-  }
-  const rank = (x) => (x.t ? (x.t.rush ? 0 : 1) : x.ready === "Ready" ? 2 : x.st === "occupied" ? 3 : 4);
-  function cleanRows() {
-    const rs = reservedSet();
-    return FD.rooms().map((r) => {
-      const t = openTask(r.no), last = tasksOf(r.no)[0] || null, st = stateOf(r, rs);
-      const ready = t ? (t.status === "Cleaned" ? "Awaiting inspection" : "Not ready") : st === "available" || st === "reserved" ? "Ready" : st === "occupied" ? "-" : "Not ready";
-      return { no: r.no, floor: r.floor, type: r.type, st, t, cl: t ? t.status : "-", ready, upd: last ? last.at : null, assigned: t ? t.assigned : "" };
-    }).sort((a, b) => rank(a) - rank(b) || a.no - b.no);
-  }
 
-  /* ---------- side menu ---------- */
-  function side() {
-    if (!$("side")) return;
-    const S = get(), items = [
-      ["housekeeping-dashboard.html", "Dashboard", "hkdash", 0],
-      ["housekeeping.html", "Cleaning Status", "housekeeping", 0],
-      ["repairs.html", "Repair Requests", "repairs", S.repairs.filter((r) => r.status !== "Completed").length],
-      ["incidents.html", "Incident Reports", "incidents", S.incidents.filter((r) => r.status !== "Resolved").length],
-      ["lost-found.html", "Lost &amp; Found", "found", 0],
-    ];
-    $("side").innerHTML = `<h3>HOUSEKEEPING</h3>` + items.map(([h, l, k, n]) => `<a href="${h}"${k === page ? ' aria-current="page"' : ""}>${l}${n ? `<span class="count">${n}</span>` : ""}</a>`).join("") + `<div class="me"><span class="av">AR</span><span><b>Ana R.</b>Receptionist</span></div>`;
+  /* ---------- menu badge (open incidents) ---------- */
+  function badge() {
+    const a = document.querySelector('.oak-nav a[href="incidents.html"]'); if (!a) return;
+    const n = get().incidents.filter((x) => x.status !== "Resolved").length;
+    let c = a.querySelector(".count");
+    if (!n) { if (c) c.remove(); return; }
+    if (!c) { c = document.createElement("span"); c.className = "count"; a.append(c); }
+    c.textContent = n;
   }
 
   /* ---------- generic list page ---------- */
@@ -126,7 +95,7 @@
     $("view").innerHTML = `<div class="top"><h1>${c.title}</h1><a class="btn btn-dark" href="#new">+ ${c.action}</a></div>
       <div id="sums"></div>
       <section class="panel"><div class="tools"><input id="q" type="search" placeholder="${c.ph}" aria-label="${c.ph}" value="${esc(ui.q)}"><div id="chips"></div>${c.extra ? c.extra() : ""}</div>
-      <h2>${c.h2}</h2><div class="scroll"><table><thead><tr>${c.cols.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody id="rows"></tbody></table></div><div id="pager"></div></section>
+      <h2>${c.h2}</h2><div class="scroll"><table><thead><tr>${c.cols.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody id="rows"></tbody></table></div><div id="pager"></div>${c.legend || ""}</section>
       <div id="detail"></div>`;
     const paint = () => {
       const all = c.items().filter((i) => c.match(i, ui));
@@ -142,7 +111,7 @@
       if (b) {
         const k = b.dataset.key || ui.sel;
         if (b.dataset.act === "view") ui.sel = k; else if (c.act(b.dataset.act, k) === false) return;
-        paint(); side();
+        paint(); badge();
         if (b.dataset.act === "view") $("detail").scrollIntoView({ behavior: "smooth", block: "nearest" });
         return;
       }
@@ -156,136 +125,18 @@
   }
   const urgSelect = () => `<select id="x" aria-label="Urgency"><option value="all">Urgency: All</option>${URG.map((u) => `<option${u === ui.x ? " selected" : ""}>${u}</option>`).join("")}</select>`;
   const has = (s, q) => !q || s.toLowerCase().includes(q.toLowerCase());
+  const legend = (groups) => `<div class="hk-legend">${groups.map(([t, list]) => `<span><b>${t}</b>${list.map(([c, x]) => pill(c, x)).join("")}</span>`).join("")}</div>`;
 
-  /* ================= CLEANING STATUS ================= */
-  const cleaning = {
-    title: "Cleaning Status", action: "Report room for cleaning", ph: "Search room or staff", h2: "Housekeeping tasks",
-    cols: ["Room", "Room status", "Cleaning", "Assigned", "Updated", "Readiness", "Action"],
-    chips: ["All", "Pending", "In Progress", "Cleaned", "Ready"],
-    extra: () => `<select id="x" aria-label="Floor"><option value="all">Floor: All</option>${[...new Set(FD.rooms().map((r) => r.floor))].sort().map((f) => `<option value="${f}"${String(f) === ui.x ? " selected" : ""}>Floor ${f}</option>`).join("")}</select>`,
-    items: cleanRows, key: (i) => String(i.no),
-    cards: () => { const a = cleanRows(), n = (s) => a.filter((i) => i.cl === s).length; return [["Pending", n("Pending"), "Pending"], ["In Progress", n("In Progress"), "In Progress"], ["Cleaned: awaiting inspection", n("Cleaned"), "Cleaned"], ["Ready for check-in", a.filter((i) => i.ready === "Ready").length, "Ready"]]; },
-    match: (i, u) => (u.f === "All" || (u.f === "Ready" ? i.ready === "Ready" : i.cl === u.f)) && (u.x === "all" || String(i.floor) === u.x) && has(`${i.no} ${i.assigned} ${i.type}`, u.q),
-    row: (i) => `<td><b>${i.no}</b></td><td>${roomPill(i.st)}</td><td>${i.t ? pill(SP[i.cl], i.cl) : "-"}</td><td>${esc(i.assigned || "-")}</td><td>${i.upd ? esc(when(i.upd)) : "-"}</td><td>${i.ready}</td><td>${i.t && i.t.status === "Pending" && !i.t.rush ? `<button type="button" class="btn sm dark" data-act="rush" data-key="${i.no}">Rush</button>` : `<button type="button" class="btn sm" data-act="view" data-key="${i.no}">View</button>`}</td>`,
-    detail: (k) => {
-      const i = cleanRows().find((x) => String(x.no) === k); if (!i) return "";
-      const t = i.t, arr = FD.arrivals().find((a) => a.room === i.no), n = t ? { Pending: 1, "In Progress": 2, Cleaned: 3 }[t.status] : 0;
-      return `<section class="panel det"><div class="dethead"><div><h2>Room ${i.no}</h2><p>${esc(i.type)} | Floor ${i.floor}</p></div><div>${roomPill(i.st)} ${t && t.rush ? pill("u-Emergency", "Rush") : ""}</div></div>
-        <div class="detgrid"><div>${t ? `<p class="lead">Reported ${esc(when(t.since))} | Cleaning: <b>${t.status}</b></p>${tl([["Pending", "Waiting for housekeeping"], ["In Progress", t.assigned ? "Cleaning by " + t.assigned : ""], ["Cleaned", "Admin inspection"], ["Available", arr ? "Next arrival " + FD.CHECK_IN_TIME : ""]], n)}${t.msgs && t.msgs.length ? `<h4>Messages</h4>${hist(t.msgs)}` : ""}` : `<p class="lead">No open cleaning task for this room.</p>`}</div>
-        <div><p>${arr ? `Next arrival <b>${FD.CHECK_IN_TIME}</b><br>${esc(arr.id)} | ${esc(arr.guest)}` : "No arrival is waiting for this room."}</p>
-        <div class="btnrow">${t ? `<button type="button" class="btn btn-dark" data-act="rush"${t.rush ? " disabled" : ""}>Mark as rush</button><button type="button" class="btn" data-act="msg">Message housekeeping</button><button type="button" class="btn sm ghost" data-act="adv">Advance status (demo)</button>` : `<a class="btn btn-dark" href="#new/${i.no}">Report for cleaning</a>`}</div></div></div></section>`;
-    },
-    act: (a, k) => {
-      const t = openTask(k); if (!t) return;
-      if (a === "rush") { t.rush = true; t.at = iso(); put(); toast(`Room ${k} marked as rush.`); }
-      if (a === "msg") { const m = prompt(`Message for housekeeping about Room ${k}:`); if (m && m.trim()) { t.msgs = t.msgs || []; t.msgs.push([iso(), m.trim()]); put(); toast("Message sent to housekeeping."); } }
-      if (a === "adv") { // demo of what housekeeping / admin do on their side
-        const order = ["Pending", "In Progress", "Cleaned", "Ready"];
-        t.status = order[order.indexOf(t.status) + 1]; t.at = iso();
-        if (t.status === "In Progress" && !t.assigned) t.assigned = STAFF[Number(k) % STAFF.length];
-        if (t.status === "Ready") FD.setRoomStatus(Number(k), "available");
-        put(); toast(`Room ${k}: ${t.status}.`);
-      }
-    },
-  };
-  function cleanForm(pre) {
-    let sel = pre ? Number(pre) : null, f = "All";
-    $("view").innerHTML = `<div class="top"><h1>Report Room for Cleaning</h1><a class="btn" href="#">Back</a></div>
-      <div class="two-col"><section class="panel"><h2>1. Select room</h2><div class="tools" id="rf"></div><div class="rgrid" id="grid"></div></section>
-      <section class="panel"><h2>2. Cleaning request</h2><div class="chosen" id="chosen"></div>
-      <div class="field"><span class="lab">Reason</span>${radios("reason", ["After check-out", "Stayover", "Spill / mess", "Guest request"], "After check-out")}</div>
-      <div class="field"><span class="lab">Priority</span>${radios("prio", ["Normal", "Rush"], "Normal")}</div>
-      <div class="field"><label for="note">Note for housekeeping</label><textarea id="note" maxlength="200" placeholder="e.g. guest arriving 2:00 PM"></textarea></div>
-      <p class="msg-line" id="msg" role="alert"></p><div class="stack"><button type="button" class="btn btn-dark" id="go">Submit cleaning task</button><a class="btn" href="#">Cancel</a></div></section></div>`;
-    const paint = () => {
-      const rs = reservedSet(), list = FD.rooms().map((r) => ({ ...r, st: stateOf(r, rs) })).filter((r) => f === "All" || (f === "Occupied" && r.st === "occupied") || (f === "Available" && r.st === "available") || (f === "Out of Service" && r.st === "out-of-service"));
-      $("rf").innerHTML = chipRow(["All", "Occupied", "Available", "Out of Service"], f);
-      $("grid").innerHTML = list.map((r) => `<button type="button" class="rm ${PILL[r.st]}${r.no === sel ? " on" : ""}" data-room="${r.no}"><b>${r.no}</b><span>${LABEL[r.st]}</span></button>`).join("") || `<p>No rooms.</p>`;
-      const r = sel && roomInfo(sel);
-      $("chosen").innerHTML = r ? `<b>Room ${r.no}</b>${esc(r.type)} | Floor ${r.floor} ${roomPill(stateOf(r, rs))}` : "Select a room on the left.";
-    };
-    $("view").onclick = (e) => {
-      const ch = e.target.closest("[data-chip]"); if (ch) { f = ch.dataset.chip; return paint(); }
-      const rm = e.target.closest("[data-room]"); if (rm) { sel = +rm.dataset.room; $("msg").textContent = ""; return paint(); }
-      if (e.target.id !== "go") return;
-      const r = sel && roomInfo(sel), reason = document.querySelector("[name=reason]:checked").value, err = !r ? "Select a room first." : openTask(sel) ? `Room ${sel} already has an open cleaning task.` : r.status === "occupied" && reason === "After check-out" ? "This room still has a guest. Choose Stayover or Guest request." : "";
-      if (err) { $("msg").textContent = err; return; }
-      const S = get();
-      S.tasks.push({ id: "CL-" + pad(++S.n.CL, 3), room: sel, status: "Pending", assigned: "", rush: document.querySelector("[name=prio]:checked").value === "Rush", reason, note: $("note").value.trim(), at: iso(), since: iso(), msgs: [] });
-      if (r.status === "available") FD.setRoomStatus(sel, "cleaning"); // occupied / out-of-service rooms keep their status
-      put(); toast(`Cleaning task submitted for Room ${sel}.`); ui.sel = String(sel); location.hash = "";
-    };
-    $("view").oninput = $("view").onchange = null;
-    paint();
-  }
-
-  /* ================= REPAIR REQUESTS ================= */
-  const repairs = {
-    title: "Repair Requests", action: "New repair request", ph: "Search room or item", h2: "Requests",
-    cols: ["Req ID", "Room", "Item", "Urgency", "Status", "Assigned", "Room status", "Action"],
-    chips: ["All", "Pending", "In Progress", "Completed"], extra: urgSelect,
-    items: () => get().repairs.slice().sort((a, b) => b.at.localeCompare(a.at)), key: (i) => i.id,
-    cards: () => { const r = get().repairs, n = (s) => r.filter((x) => x.status === s).length; return [["Pending", n("Pending"), "Pending"], ["In Progress", n("In Progress"), "In Progress"], ["Completed", n("Completed"), "Completed"], ["Out of service", r.filter((x) => x.oos && x.status !== "Completed").length, "Out of service"]]; },
-    match: (i, u) => (u.f === "All" || (u.f === "Out of service" ? i.oos && i.status !== "Completed" : i.status === u.f)) && (u.x === "all" || i.urgency === u.x) && has(`${i.id} ${i.room} ${i.item}`, u.q),
-    row: (i) => `<td>${i.id}</td><td>${i.room}</td><td>${esc(i.item)}</td><td>${pill("u-" + i.urgency, i.urgency)}</td><td>${pill(SP[i.status], i.status)}</td><td>${esc(i.assigned || "-")}</td><td>${i.oos && i.status !== "Completed" ? pill("out", "Out of Service") : pill("available", "Available")}</td><td><button type="button" class="btn sm" data-act="view" data-key="${i.id}">View</button></td>`,
-    detail: (k) => {
-      const i = get().repairs.find((x) => x.id === k); if (!i) return "";
-      return `<section class="panel det"><div class="dethead"><div><h2>${i.id}: Room ${i.room}</h2><p>${esc(i.item)} | ${esc(i.category)}</p></div><div>${pill("u-" + i.urgency, i.urgency)} ${i.oos && i.status !== "Completed" ? pill("out", "Out of Service") : ""}</div></div>
-        <div class="detgrid"><div>${tl([["Pending", "Sent to Admin"], ["In Progress", i.assigned ? "Assigned to " + i.assigned : ""], ["Completed", ""]], { Pending: 1, "In Progress": 2, Completed: 3 }[i.status])}<p>${esc(i.desc)}</p></div>
-        <div><h4>History</h4>${hist(i.hist)}<div class="btnrow"><button type="button" class="btn" data-act="ask">Ask Admin about availability</button><button type="button" class="btn" data-act="informed"${i.informed ? " disabled" : ""}>Mark guest informed</button><button type="button" class="btn" data-act="note">Add note</button><button type="button" class="btn sm ghost" data-act="adv"${i.status === "Completed" ? " disabled" : ""}>Advance status (demo)</button></div></div></div></section>`;
-    },
-    act: (a, k) => {
-      const i = get().repairs.find((x) => x.id === k); if (!i) return;
-      if (a === "ask") { i.hist.push([iso(), "Asked Admin about room availability"]); toast("Admin has been asked."); }
-      if (a === "informed") { i.informed = true; i.hist.push([iso(), "Guest informed"]); }
-      if (a === "note") { const m = prompt("Add a note:"); if (!m || !m.trim()) return; i.hist.push([iso(), "Note: " + m.trim()]); }
-      if (a === "adv") {
-        if (i.status === "Pending") { i.status = "In Progress"; i.assigned = STAFF[2]; i.hist.push([iso(), "Assigned to " + i.assigned]); }
-        else if (i.status === "In Progress") { i.status = "Completed"; i.hist.push([iso(), "Completed"]); if (i.oos) release(i.room, i.id); }
-      }
-      put();
-    },
-  };
   function draftBox(kind, f) { // restore a saved draft into the form
     const d = get().draft[kind]; if (!d) return;
     Object.entries(d).forEach(([k, v]) => { if (f.elements[k]) f.elements[k].value = v; });
     toast("Draft restored.");
   }
-  function repairForm() {
-    let photos = 0;
-    const S = get();
-    $("view").innerHTML = `<div class="top"><h1>New Repair Request</h1><a class="btn" href="#">Back</a></div>
-      <form id="f" class="two-col"><section class="panel"><h2>Repair details</h2>
-      <div class="grid2"><div class="field"><label for="room">Room</label>${roomSelect("room", "").replace("<select", '<select id="room" required')}</div><div class="field"><label>Reported by (auto)</label><input value="Ana R." readonly></div><div class="field"><label>Date and time (auto)</label><input value="${esc(when(iso()))}" readonly></div></div>
-      <div class="field"><span class="lab">Category</span>${radios("category", ["Furniture", "Appliance", "Plumbing", "Electrical", "Facility", "Other"], "Appliance")}</div>
-      <div class="field"><label for="item">Item</label><input id="item" name="item" maxlength="60" required placeholder="e.g. Aircon not cooling"></div>
-      <div class="field"><label for="desc">Description</label><textarea id="desc" name="desc" maxlength="300" required placeholder="What is wrong?"></textarea></div>
-      <div class="field"><span class="lab">Urgency</span>${radios("urgency", URG, "Normal")}</div>
-      <div class="field"><span class="lab">Photos (optional)</span><div class="btnrow"><button type="button" class="btn" id="upB">Upload photo</button><button type="button" class="btn" id="camB">Take photo</button><span id="pc" style="align-self:center">0 added</span></div><input type="file" id="up" accept="image/jpeg,image/png" multiple hidden><input type="file" id="cam" accept="image/*" capture="environment" hidden></div>
-      <div class="field"><span class="lab">Room availability: can the room stay in use?</span>${radios("avail", [["keep", "Yes, keep room available"], ["oos", "No, set Out of Service"]], "keep")}</div></section>
-      <section class="panel"><h2>Summary</h2><div id="sum"></div><p class="msg-line" id="msg" role="alert"></p><div class="stack"><button type="submit" class="btn btn-dark">Submit to Admin</button><button type="button" class="btn" id="draft">Save draft</button><a class="btn" href="#">Cancel</a></div></section></form>`;
-    const f = $("f"), sum = () => { const d = Object.fromEntries(new FormData(f)); $("sum").innerHTML = `<dl><dt>Room</dt><dd>${d.room || "-"}</dd><dt>Category</dt><dd>${esc(d.category)}</dd><dt>Item</dt><dd>${esc(d.item || "-")}</dd><dt>Urgency</dt><dd>${d.urgency}</dd><dt>Photos</dt><dd>${photos} added</dd></dl>${d.avail === "oos" && d.room ? `<div class="oosbar">Room ${d.room} Out of Service</div>` : ""}`; };
-    draftBox("repair", f);
-    f.addEventListener("input", sum); f.addEventListener("change", sum);
-    const count = (e) => { photos += e.target.files.length; e.target.value = ""; $("pc").textContent = photos + " added"; sum(); };
-    $("upB").onclick = () => $("up").click(); $("camB").onclick = () => $("cam").click(); $("up").onchange = $("cam").onchange = count;
-    $("draft").onclick = () => { S.draft.repair = Object.fromEntries(new FormData(f)); put(); toast("Draft saved."); };
-    f.onsubmit = (e) => {
-      e.preventDefault();
-      const d = Object.fromEntries(new FormData(f)), no = +d.room;
-      let oos = d.avail === "oos", note = "";
-      if (oos && !setOos(no)) { oos = false; note = ` Room ${no} has a guest inside, so it was not set Out of Service. Transfer the guest first.`; }
-      const id = "REP-" + pad(++S.n.REP);
-      S.repairs.push({ id, room: no, item: d.item.trim(), category: d.category, desc: d.desc.trim(), urgency: d.urgency, status: "Pending", assigned: "", oos, by: "Ana R.", at: iso(), photos, hist: [[iso(), "Submitted by Ana R."], [iso(), "Sent to Admin"]] });
-      delete S.draft.repair; put(); toast(`${id} sent to Admin.${note}`); ui.sel = id; location.hash = "";
-    };
-    $("view").onclick = $("view").oninput = $("view").onchange = null;
-    sum();
-  }
 
   /* ================= INCIDENT REPORTS ================= */
   const incidents = {
     title: "Incident Reports", action: "Report incident", ph: "Search room or incident", h2: "Reports",
+    legend: legend([["Urgency", URG.map((u) => ["u-" + u, u])], ["Status", [["pending", "Reported"], ["progress", "In Progress"], ["done", "Resolved"]]]]),
     cols: ["ID", "Location", "Type", "Urgency", "Status", "Time", "Room status", "Action"],
     chips: ["All", "Reported", "In Progress", "Resolved"], extra: urgSelect,
     items: () => get().incidents.slice().sort((a, b) => b.at.localeCompare(a.at)), key: (i) => i.id,
@@ -297,7 +148,7 @@
       const steps = [["Reported", when(i.at)], ...(i.oos ? [["Room set Out of Service", ""]] : []), ["Admin notified", ""], ["Response in progress", ""], ["Verified and cleared", ""]];
       const done = i.status === "Resolved" ? steps.length : i.status === "In Progress" ? steps.length - 1 : steps.length - 2;
       return `<section class="panel det"><div class="dethead"><div><h2>${i.id}: ${esc(i.loc)}</h2><p>${esc(i.type)} | Reported by ${esc(i.by)}, ${esc(when(i.at))}</p></div><div>${pill("u-" + i.urgency, i.urgency)} ${i.oos && i.status !== "Resolved" ? pill("out", "Out of Service") : ""}</div></div>
-        <div class="detgrid"><div>${tl(steps, done)}</div><div><p>${esc(i.details)}</p>${i.log && i.log.length ? `<h4>Updates</h4>${hist(i.log)}` : ""}<div class="btnrow"><button type="button" class="btn" data-act="upd">Add update</button>${i.room ? `<a class="btn btn-dark" href="housekeeping.html?room=${i.room}">Open room ${i.room} record</a>` : ""}<button type="button" class="btn sm ghost" data-act="adv"${i.status === "Resolved" ? " disabled" : ""}>Advance status (demo)</button></div></div></div></section>`;
+        <div class="detgrid"><div>${tl(steps, done)}</div><div><p>${esc(i.details)}</p>${i.log && i.log.length ? `<h4>Updates</h4>${hist(i.log)}` : ""}<div class="btnrow"><button type="button" class="btn" data-act="upd">Add update</button><button type="button" class="btn sm ghost" data-act="adv"${i.status === "Resolved" ? " disabled" : ""}>Advance status (demo)</button></div></div></div></section>`;
     },
     act: (a, k) => {
       const i = get().incidents.find((x) => x.id === k); if (!i) return;
@@ -357,6 +208,7 @@
   const thumbBox = (i, sm) => `<div class="photo${sm ? " sm" : ""}"${i.photo ? ` style="background-image:url(${i.photo})"` : ""}>${i.photo ? "" : "No photo"}</div>`;
   const found = {
     title: "Lost & Found", action: "Register found item", ph: "Search description, room or date", h2: "Found items",
+    legend: legend([["Status", [["progress", "Registered"], ["done", "Claimed"], ["muted", "Closed"]]]]),
     cols: ["Photo", "ID", "Description", "Found where", "Date", "Status", "Action"],
     chips: ["All", "Registered", "Claimed", "Closed"],
     extra: () => `<select id="x" aria-label="Category"><option value="all">Category: All</option>${CATS.map((c) => `<option${c === ui.x ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>`,
@@ -432,45 +284,153 @@
     sum();
   }
 
-  /* ================= HOUSEKEEPING DASHBOARD (same format as the Front Desk Dashboard) ================= */
-  function dash() {
-    const S = get(), rows = cleanRows(), rs = reservedSet();
-    const n = (x) => rows.filter((i) => i.cl === x).length, rush = rows.filter((i) => i.t && i.t.rush).length;
-    const openRep = S.repairs.filter((r) => r.status !== "Completed"), openInc = S.incidents.filter((r) => r.status !== "Resolved");
-    const reg = S.found.filter((f) => f.status === "Registered").length;
-    const stat = (l, v, note) => `<div class="stat">${l}<b>${v}</b>${note}</div>`;
-    const act = (h, t, sub) => `<a class="action" href="${h}"><b>${t}</b>${sub}</a>`;
-    const rank = { Emergency: 0, High: 1, Normal: 2, Low: 3 };
-    const issues = [
-      ...openRep.map((r) => ({ id: r.id, loc: "Room " + r.room, what: r.item, u: r.urgency, s: r.status })),
-      ...openInc.map((r) => ({ id: r.id, loc: r.loc, what: r.type, u: r.urgency, s: r.status })),
-    ].sort((a, b) => rank[a.u] - rank[b.u]).slice(0, 6);
-    const todo = rows.filter((i) => i.t).slice(0, 6), none = (c) => `<tr><td colspan="${c}">None today.</td></tr>`;
+
+  /* ================= HOUSEKEEPING / ROOM CLEANING ================= */
+  function housekeepingView() {
+    const rooms = FD.rooms().slice().sort((a, b) => a.no - b.no);
+    const cleaning = rooms.filter((r) => r.status === "cleaning").length;
+    const ready = rooms.filter((r) => r.status === "available").length;
+    const occupied = rooms.filter((r) => r.status === "occupied").length;
+    $("view").innerHTML = `<div class="top"><h1>Housekeeping | Room Cleaning</h1></div>
+      <div class="sums">
+        <div class="sum"><span>Needs cleaning</span><b>${cleaning}</b></div>
+        <div class="sum"><span>Ready rooms</span><b>${ready}</b></div>
+        <div class="sum"><span>Occupied</span><b>${occupied}</b></div>
+      </div>
+      <section class="panel"><h2>Room status</h2>
+        <div class="scroll"><table><thead><tr><th>Room</th><th>Floor</th><th>Room type</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>${rooms.map((r) => `<tr><td>${r.no}</td><td>${r.floor}</td><td>${esc(r.type)}</td><td>${roomPill(r.status)}</td><td>
+          ${r.status === "cleaning" ? `<button type="button" class="btn sm" data-room-ready="${r.no}">Mark ready</button>` :
+            r.status === "available" ? `<button type="button" class="btn sm" data-room-clean="${r.no}">Mark cleaning</button>` : "—"}
+        </td></tr>`).join("")}</tbody></table></div>
+      </section>`;
+    $("view").onclick = (e) => {
+      const readyBtn = e.target.closest("[data-room-ready]");
+      const cleanBtn = e.target.closest("[data-room-clean]");
+      if (readyBtn) { FD.setRoomStatus(Number(readyBtn.dataset.roomReady), "available"); toast(`Room ${readyBtn.dataset.roomReady} marked ready.`); housekeepingView(); }
+      if (cleanBtn) {
+        const no = Number(cleanBtn.dataset.roomClean);
+        const room = roomInfo(no);
+        if (room && room.status === "available") { FD.setRoomStatus(no, "cleaning"); toast(`Room ${no} marked for cleaning.`); housekeepingView(); }
+      }
+    };
+  }
+  function housekeepingDashboard() {
+    const rooms = FD.rooms();
+    const n = (status) => rooms.filter((r) => r.status === status).length;
+    const open = reps().filter((x) => x.status !== "Completed");
+    const dirty = rooms.filter((r) => r.status === "cleaning");
     const BOARD = { available: "available", reserved: "reserved", occupied: "occupied", cleaning: "pending", "out-of-service": "out" };
     $("view").innerHTML = `<h1>Housekeeping Dashboard</h1>
-      <div class="row four">${stat("To clean", n("Pending"), rush + " rush")}${stat("In progress", n("In Progress"), "being cleaned")}${stat("Awaiting inspection", n("Cleaned"), "cleaned")}${stat("Ready for check-in", rows.filter((i) => i.ready === "Ready").length, "of " + rows.length)}</div>
-      <div class="row four">${act("housekeeping.html", "Cleaning Status", "Report and track rooms")}${act("repairs.html", "Repair Requests", openRep.length + " open")}${act("incidents.html", "Incident Reports", openInc.length + " open")}${act("lost-found.html", "Lost &amp; Found", reg + " registered")}</div>
+      <div class="row four">
+        <div class="stat">Needs cleaning<b>${n("cleaning")}</b>of ${rooms.length}</div>
+        <div class="stat">Ready rooms<b>${n("available")}</b>of ${rooms.length}</div>
+        <div class="stat">Occupied<b>${n("occupied")}</b>${rooms.length ? Math.round(n("occupied") / rooms.length * 100) : 0}%</div>
+        <div class="stat">Out of service<b>${n("out-of-service")}</b>${open.length} open repair${open.length === 1 ? "" : "s"}</div>
+      </div>
       <div class="row two">
-      <section class="panel"><h2>Rooms to clean</h2><div class="scroll"><table><thead><tr><th>Room</th><th>Room type</th><th>Cleaning</th><th>Assigned</th><th>Updated</th></tr></thead><tbody>${todo.map((i) => `<tr><td>${i.no}${i.t.rush ? " " + pill("u-Emergency", "Rush") : ""}</td><td>${esc(i.type)}</td><td>${pill(SP[i.cl], i.cl)}</td><td>${esc(i.assigned || "-")}</td><td>${esc(when(i.upd))}</td></tr>`).join("") || none(5)}</tbody></table></div></section>
-      <section class="panel"><h2>Open repairs and incidents</h2><div class="scroll"><table><thead><tr><th>ID</th><th>Location</th><th>Issue</th><th>Urgency</th><th>Status</th></tr></thead><tbody>${issues.map((i) => `<tr><td>${i.id}</td><td>${esc(i.loc)}</td><td>${esc(i.what)}</td><td>${pill("u-" + i.u, i.u)}</td><td>${pill(SP[i.s], i.s)}</td></tr>`).join("") || none(5)}</tbody></table></div></section></div>
-      <section class="panel"><h2>Room status board</h2><div class="legend"><span><i class="available"></i>Available</span><span><i class="reserved"></i>Reserved</span><span><i class="occupied"></i>Occupied</span><span><i class="pending"></i>Cleaning</span><span><i class="out"></i>Out of Service</span></div><div class="board">${FD.rooms().map((r) => `<span class="${BOARD[stateOf(r, rs)]}">${r.no}</span>`).join("")}</div></section>`;
+        <a class="action" href="housekeeping.html"><b>Cleaning Status</b>Update room cleaning</a>
+        <a class="action" href="repairs.html"><b>Repair Requests</b>Report and track repairs</a>
+      </div>
+      <div class="row two">
+        <section class="panel"><h2>Rooms to clean</h2>
+          <table><thead><tr><th>Room</th><th>Floor</th><th>Room type</th><th>Status</th></tr></thead><tbody>
+          ${dirty.map((r) => `<tr><td>${r.no}</td><td>${Math.floor(r.no / 100)}</td><td>${esc(r.type)}</td><td>${roomPill(r.status)}</td></tr>`).join("") || `<tr><td colspan="4">No rooms waiting for cleaning.</td></tr>`}
+          </tbody></table></section>
+        <section class="panel"><h2>Open repair requests</h2>
+          <table><thead><tr><th>ID</th><th>Location</th><th>Issue</th><th>Urgency</th><th>Status</th></tr></thead><tbody>
+          ${open.slice().sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5).map((i) => `<tr><td>${i.id}</td><td>${esc(i.loc)}</td><td>${esc(i.type)}</td><td>${pill("u-" + i.urgency, i.urgency)}</td><td>${pill(SP[i.status], i.status)}</td></tr>`).join("") || `<tr><td colspan="5">No open repair requests.</td></tr>`}
+          </tbody></table></section>
+      </div>
+      <section class="panel"><h2>Room status board</h2>
+        <div class="legend"><span><i class="available"></i>Available</span><span><i class="reserved"></i>Reserved</span><span><i class="occupied"></i>Occupied</span><span><i class="pending"></i>Cleaning</span><span><i class="out"></i>Out of Service</span></div>
+        <div class="board">${rooms.map((r) => `<span class="${BOARD[r.status] || ""}">${r.no}</span>`).join("")}</div>
+      </section>`;
+    $("view").onclick = null;
+  }
+
+  /* ================= REPAIR REQUESTS ================= */
+  const RTYPES = ["Plumbing", "Electrical", "Aircon", "Furniture", "TV / Appliance", "Other"];
+  const reps = () => {
+    const S = get();
+    if (!S.repairs) {
+      S.n.REP = 3;
+      S.repairs = [
+        { id: "REP-03", loc: "Room 203", room: 203, type: "Plumbing", urgency: "High", status: "In Progress", details: "Bathroom sink is leaking", at: ago(5), by: "Ana R.", staff: "Ken", log: [] },
+        { id: "REP-02", loc: "Room 104", room: 104, type: "Aircon", urgency: "Normal", status: "Pending", details: "Aircon is not cold", at: ago(20), by: "Ana R.", staff: "", log: [] },
+        { id: "REP-01", loc: "Lobby", room: null, type: "Furniture", urgency: "Low", status: "Completed", details: "Loose leg on the waiting sofa", at: ago(50), by: "Ana R.", staff: "Joel", log: [] },
+      ];
+    }
+    return S.repairs;
+  };
+  const repairs = {
+    title: "Repair Requests", action: "New repair request", ph: "Search room or repair", h2: "Requests",
+    legend: legend([["Urgency", URG.map((u) => ["u-" + u, u])], ["Status", [["pending", "Pending"], ["progress", "In Progress"], ["done", "Completed"]]]]),
+    cols: ["ID", "Location", "Issue", "Urgency", "Status", "Time", "Action"],
+    chips: ["All", "Pending", "In Progress", "Completed"], extra: urgSelect,
+    items: () => reps().slice().sort((a, b) => b.at.localeCompare(a.at)), key: (i) => i.id,
+    cards: () => { const r = reps(), n = (s) => r.filter((x) => x.status === s).length; return [["Pending", n("Pending"), "Pending"], ["In Progress", n("In Progress"), "In Progress"], ["Completed", n("Completed"), "Completed"]]; },
+    match: (i, u) => (u.f === "All" || i.status === u.f) && (u.x === "all" || i.urgency === u.x) && has(`${i.id} ${i.loc} ${i.type}`, u.q),
+    row: (i) => `<td>${i.id}</td><td>${esc(i.loc)}</td><td>${esc(i.type)}</td><td>${pill("u-" + i.urgency, i.urgency)}</td><td>${pill(SP[i.status], i.status)}</td><td>${esc(when(i.at))}</td><td><button type="button" class="btn sm" data-act="view" data-key="${i.id}">View</button></td>`,
+    detail: (k) => {
+      const i = reps().find((x) => x.id === k); if (!i) return "";
+      const steps = [["Requested", when(i.at)], ["Repair in progress", i.staff ? "Assigned to " + i.staff : ""], ["Completed", ""]];
+      const done = i.status === "Completed" ? 3 : i.status === "In Progress" ? 2 : 1;
+      return `<section class="panel det"><div class="dethead"><div><h2>${i.id}: ${esc(i.loc)}</h2><p>${esc(i.type)} | Requested by ${esc(i.by)}, ${esc(when(i.at))}</p></div><div>${pill("u-" + i.urgency, i.urgency)}</div></div>
+        <div class="detgrid"><div>${tl(steps, done)}</div><div><p>${esc(i.details)}</p>${i.log && i.log.length ? `<h4>Updates</h4>${hist(i.log)}` : ""}<div class="btnrow"><button type="button" class="btn" data-act="upd">Add update</button><button type="button" class="btn sm ghost" data-act="adv"${i.status === "Completed" ? " disabled" : ""}>${i.status === "Pending" ? "Start repair" : "Mark completed"}</button></div></div></div></section>`;
+    },
+    act: (a, k) => {
+      const i = reps().find((x) => x.id === k); if (!i) return;
+      i.log = i.log || [];
+      if (a === "upd") { const m = prompt("Add an update:"); if (!m || !m.trim()) return; i.log.push([iso(), m.trim()]); }
+      if (a === "adv") {
+        i.status = i.status === "Pending" ? "In Progress" : "Completed";
+        i.log.push([iso(), i.status === "Completed" ? "Repair completed" : "Repair started"]);
+      }
+      put();
+    },
+  };
+  function repairForm() {
+    reps();
+    $("view").innerHTML = `<div class="top"><h1>New Repair Request</h1><a class="btn" href="#">Back</a></div>
+      <form id="f"><section class="panel"><h2>Repair details</h2>
+      <div class="field"><span class="lab">Issue type</span>${radios("type", RTYPES, "Plumbing")}</div>
+      <div class="field"><span class="lab">Location</span>${radios("where", ["Room", "Hotel area"], "Room")}</div>
+      <div class="grid2"><div class="field" id="roomF"><label for="room">Room</label>${roomSelect("room", "").replace("<select", '<select id="room"')}</div><div class="field" id="areaF" hidden><label for="area">Hotel area</label><input id="area" name="area" maxlength="60" placeholder="e.g. Lobby, pool area"></div>
+      <div class="field"><label for="staff">Assign to (optional)</label><select id="staff" name="staff"><option value="">Not assigned</option>${STAFF.map((s) => `<option>${s}</option>`).join("")}</select></div></div>
+      <div class="field"><span class="lab">Urgency</span>${radios("urgency", URG, "Normal")}</div>
+      <div class="field"><label for="details">Details</label><textarea id="details" name="details" maxlength="400" required placeholder="What needs to be repaired?"></textarea></div>
+      <p class="msg-line" id="msg" role="alert"></p>
+      <div class="stack"><button type="submit" class="btn btn-dark">Submit request</button><a class="btn" href="#">Cancel</a></div></section></form>`;
+    const f = $("f"), val = () => Object.fromEntries(new FormData(f));
+    const sync = () => { const d = val(); $("roomF").hidden = d.where !== "Room"; $("areaF").hidden = d.where === "Room"; $("room").required = d.where === "Room"; $("area").required = d.where !== "Room"; };
+    f.addEventListener("change", sync); sync();
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      const d = val(), S = get(), room = d.where === "Room" ? +d.room : null;
+      const id = "REP-" + pad(++S.n.REP);
+      S.repairs.push({ id, loc: room ? "Room " + room : d.area.trim(), room, type: d.type, urgency: d.urgency, status: "Pending", details: d.details.trim(), at: iso(), by: "Ana R.", staff: d.staff || "", log: [] });
+      put(); toast(`${id} submitted.`); ui.sel = id; location.hash = "";
+    };
   }
 
   /* ---------- router ---------- */
-  const LISTS = { housekeeping: cleaning, repairs, incidents, found };
-  const FORMS = { housekeeping: cleanForm, repairs: repairForm, incidents: incidentForm, found: foundForm };
+  const LISTS = { incidents, found, repairs };
+  const FORMS = { incidents: incidentForm, found: foundForm, repairs: repairForm };
   function route() {
     const [v, arg] = location.hash.slice(1).split("/");
-    if (page === "hkdash") dash();
-    else if (v === "new" || v === "edit") FORMS[page](arg, v); else listView(LISTS[page]);
-    side(); window.scrollTo(0, 0);
+    if (page === "housekeeping") housekeepingView();
+    else if (page === "hkdash") housekeepingDashboard();
+    else if (v === "new" || v === "edit") FORMS[page](arg, v);
+    else if (LISTS[page]) listView(LISTS[page]);
+    else $("view").innerHTML = `<section class="panel"><h2>Page not found</h2><p>This module is not configured.</p></section>`;
+    badge(); window.scrollTo(0, 0);
   }
   if (!FD || !FD.rooms || !FD.setRoomStatus) {
     $("view").innerHTML = `<section class="panel"><h2>Setup needed</h2><p>Add <b>rooms()</b> and <b>setRoomStatus()</b> to frontdesk-data.js (see the patch), then reload.</p></section>`;
     return;
   }
-  sync();
-  if (page === "housekeeping") { const r = new URLSearchParams(location.search).get("room"); if (r) { ui.q = r; ui.sel = r; } }
+  get(); put(); // save the starting data so the menu count is correct from the first visit
   window.addEventListener("hashchange", route);
   route();
 })();

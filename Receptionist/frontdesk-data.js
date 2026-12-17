@@ -359,100 +359,21 @@
     return { ok: true, receipt, charge: q.charge, newOut: q.newOut, room: res.room, from, moved: !!toRoom, reservation: res };
   }
 
-  /* ================= Services (guest requests) ================= */
-  const SERVICES = [
-    { id: "spa", name: "Spa Massage", info: "Wellness | 9AM - 9PM", price: 1200 },
-    { id: "bed", name: "Extra Bed", info: "Room | 9AM - 9PM", price: 800 },
-    { id: "breakfast", name: "Breakfast", info: "Dining | 6AM - 10AM", price: 450 },
-    { id: "snack", name: "Snack Pack", info: "Dining | 6AM - 12AM", price: 150 },
-    { id: "event", name: "Event Area", info: "Venue | 9AM - 9PM", price: 5000 },
-    { id: "laundry", name: "Laundry", info: "Room | 9AM - 9PM", price: 300 },
-  ];
-  const MAX_QTY = 20;
-  const nextSrv = (state) => {
-    let n = 330;
-    state.reservations.forEach((r) => (r.charges || []).forEach((c) => {
-      const m = /^SRV-(\d+)$/.exec(c.ref || "");
-      if (m) n = Math.max(n, Number(m[1]));
-    }));
-    return "SRV-" + String(n + 1).padStart(4, "0");
-  };
-  const unpaidServices = (id) => {
-    const res = getReservation(id);
-    return res ? (res.charges || []).filter((c) => c.kind === "service" && !c.paid) : [];
-  };
-
-  /* Add guest requests to an in-house guest's bill (unpaid until they pay here or at check-out). */
-  function addServices(id, items, note) {
-    const state = load();
-    const res = state.reservations.find((r) => r.id === id);
-    if (!res || res.status !== "checked-in") return { ok: false, error: "Services can only be added for in-house guests." };
-    const picked = (items || [])
-      .map((i) => ({ s: SERVICES.find((x) => x.id === i.id), qty: Math.min(MAX_QTY, Math.floor(Number(i.qty) || 0)) }))
-      .filter((x) => x.s && x.qty > 0);
-    if (!picked.length) return { ok: false, error: "Choose at least one service." };
-    const added = picked.map(({ s, qty }) => {
-      const ref = nextSrv(state);
-      const charge = {
-        id: ref.toLowerCase(), kind: "service", source: "Service", ref, service: s.id,
-        label: qty > 1 ? `${s.name} x${qty}` : s.name, amount: money(s.price * qty),
-        paid: false, method: null, receipt: null, note: String(note || "").trim(), at: new Date().toISOString(),
-      };
-      res.charges.push(charge);
-      return charge;
-    });
-    save(state);
-    return { ok: true, added };
-  }
-
-  /* Take back a request that is still unpaid. */
-  function removeServiceRequest(id, chargeId) {
-    const state = load();
-    const res = state.reservations.find((r) => r.id === id);
-    if (!res) return { ok: false, error: "Reservation not found." };
-    const i = res.charges.findIndex((c) => c.id === chargeId && c.kind === "service" && !c.paid);
-    if (i < 0) return { ok: false, error: "Only unpaid requests can be removed." };
-    res.charges.splice(i, 1);
-    save(state);
-    return { ok: true };
-  }
-
-  /* Pay all unpaid service requests of the guest in one payment. */
-  function payServices(id, method, scId) {
-    const state = load();
-    const res = state.reservations.find((r) => r.id === id);
-    if (!res || res.status !== "checked-in") return { ok: false, error: "Only in-house guests can pay for services." };
-    const due = res.charges.filter((c) => c.kind === "service" && !c.paid);
-    if (!due.length) return { ok: false, error: "There is no unpaid service request." };
-    const receipt = takeReceipt(state);
-    const at = new Date().toISOString();
-    due.forEach((c) => Object.assign(c, { paid: true, method, receipt, paidAt: at, scId: String(scId || "").trim() || undefined }));
-    save(state);
-    return { ok: true, receipt, method, at, paid: sumOf(due), items: due, scId: String(scId || "").trim() };
-  }
-
   function reset() {
     try { localStorage.removeItem(KEY); } catch (e) {}
     memory = null;
   }
 
-  const rooms = () => load().rooms.map((r) => ({ ...r }));
-  function setRoomStatus(no, status) {
-    const state = load(), r = roomOf(state, no);
-    if (!r) return false;
-    r.status = status; save(state); return true;
-  }
-
   window.FrontDesk = {
     // helpers
     today, fmt, addDays, nightsBetween, TYPE_LABEL, CHECK_IN_TIME, CHECK_OUT_TIME,
+    // rooms (used by Housekeeping)
+    rooms: () => load().rooms,
+    setRoomStatus: (no, status) => { const st = load(); const r = roomOf(st, no); if (r) { r.status = status; save(st); } },
     // data
     getReservation, arrivals, inHouse, transfers, checkInProblem, checkIn, roomOptions, transfer, reset,
-    rooms, setRoomStatus,
     // money + check-out
     RATES, LATE_FEE, MAX_EXTEND, money, stayCharge, nowMins, peekReceipt,
     summary, listFor, payBalance, checkOut, extendQuote, extend,
-    // services
-    SERVICES, MAX_QTY, unpaidServices, addServices, removeServiceRequest, payServices,
   };
 })();
