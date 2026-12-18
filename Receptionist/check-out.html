@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="oakhaven-reference.css">
   <link rel="stylesheet" href="oak-nav.css">
   <link rel="stylesheet" href="check-out.css">
+  <link rel="stylesheet" href="receipt.css">
   <script src="fit.js"></script>
 </head>
 <body class="reference-page checkout-reference">
@@ -78,7 +79,7 @@
         <div class="co-actions">
           <button type="button" class="btn btn-brown" id="sProceed">Proceed Check-out</button>
           <a class="btn btn-brown" id="sPay" href="#" hidden>Pay balance</a>
-          <button type="button" class="btn" id="sPrint">Print summary / receipt</button>
+          <button type="button" class="btn" id="sPrint">Official receipt</button>
           <a class="btn" id="sExtend" href="#">Extend stay</a>
         </div>
         <p class="msg" id="sMsg" role="status"></p>
@@ -181,7 +182,6 @@
 
   <!-- ============ 5. Pay for the extension ============ -->
   <section data-view="extend-pay" hidden>
-    <div class="co-topbtn"><a class="btn btn-dark" id="xpSummary" href="#" aria-disabled="true">Continue to Summary</a></div>
     <div class="co-grid co-g-expay">
       <section class="panel" aria-labelledby="xpCollT">
         <h2 id="xpCollT">Collect payment</h2>
@@ -225,9 +225,12 @@
     </div>
   </div>
   <div class="dialog-actions">
+    <button type="button" class="btn btn-brown" id="doneReceipt">View official receipt</button>
     <a class="btn" id="doneLink" href="check-out.html">Back to Check-Out list</a>
   </div>
 </dialog>
+
+<div id="orPrint" aria-hidden="true"></div>
 
 <!-- Payment widget, used by both payment screens -->
 <template id="payTpl">
@@ -252,6 +255,7 @@
 </template>
 
 <script src="frontdesk-data.js"></script>
+<script src="receipt.js"></script>
 <script src="check-out.js"></script>
 </body>
 </html>
