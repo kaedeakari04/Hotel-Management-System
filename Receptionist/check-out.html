@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Check-Out | Oakhaven</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@400;500;600;700&family=Roboto+Slab:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="frontdesk-base.css">
+  <link rel="stylesheet" href="oakhaven-reference.css">
+  <link rel="stylesheet" href="oak-nav.css">
+  <link rel="stylesheet" href="check-out.css">
+  <script src="fit.js"></script>
+</head>
+<body class="reference-page checkout-reference">
+<script src="nav.js" data-active="checkout"></script>
+
+<main class="page reference-main">
+  <h1 id="pageTitle">Check-Out</h1>
+
+  <!-- ============ 1. Check-out list ============ -->
+  <section data-view="list" hidden>
+    <div class="panel co-filter">
+      <div class="co-field co-date">
+        <label for="dateTxt">Date</label>
+        <div class="co-date-row">
+          <div class="co-datebox">
+            <input type="text" id="dateTxt" readonly>
+            <button type="button" class="co-cal" id="calBtn" aria-label="Pick a date"></button>
+            <input type="date" id="dateIn" class="co-date-native" tabindex="-1" aria-hidden="true">
+          </div>
+          <button type="button" class="btn btn-brown co-nav-btn" id="prevDay" aria-label="Previous day">&lt;</button>
+          <button type="button" class="btn btn-brown co-nav-btn" id="nextDay" aria-label="Next day">&gt;</button>
+        </div>
+      </div>
+      <div class="co-field co-search">
+        <label for="q">Search</label>
+        <input type="text" id="q" placeholder="Guest name / Reservation ID / Room" autocomplete="off" spellcheck="false">
+      </div>
+    </div>
+    <section class="panel co-list" aria-labelledby="listTitle">
+      <h2 id="listTitle"></h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Reservation ID</th><th>Guest</th><th>Room</th><th>Schedule out</th><th class="c">Nights</th><th class="r">Balance</th><th>Status</th><th>Note</th><th>Action</th></tr></thead>
+          <tbody id="listRows"></tbody>
+        </table>
+      </div>
+    </section>
+    <div class="page-actions"><a class="btn" href="reservation-dashboard.html">Back</a></div>
+  </section>
+
+  <!-- ============ 2. Summary / ready to check out ============ -->
+  <section data-view="summary" hidden>
+    <div class="co-grid co-g-summary">
+      <section class="panel" aria-labelledby="sGuestT">
+        <h2 id="sGuestT">Guest &amp; stay</h2>
+        <dl class="facts" id="sFacts"></dl>
+        <div class="co-time">
+          <span class="co-time-label">Time</span>
+          <div class="co-clock" id="sClock" role="timer" aria-live="off"></div>
+          <p class="co-hint" id="sLate"></p>
+        </div>
+      </section>
+      <section class="panel print-area" aria-labelledby="sPaidT">
+        <h2 id="sPaidT">Everything that the guest paid</h2>
+        <div class="table-wrap">
+          <table class="co-bill">
+            <thead><tr><th>Item</th><th>Payment Method</th><th class="r">Amount</th></tr></thead>
+            <tbody id="sRows"></tbody>
+          </table>
+        </div>
+        <div class="co-totals" id="sTotals"></div>
+      </section>
+      <section class="panel" aria-labelledby="sActT">
+        <h2 id="sActT">Ready to check-out</h2>
+        <div class="co-actions">
+          <button type="button" class="btn btn-brown" id="sProceed">Proceed Check-out</button>
+          <a class="btn btn-brown" id="sPay" href="#" hidden>Pay balance</a>
+          <button type="button" class="btn" id="sPrint">Print summary / receipt</button>
+          <a class="btn" id="sExtend" href="#">Extend stay</a>
+        </div>
+        <p class="msg" id="sMsg" role="status"></p>
+      </section>
+    </div>
+    <div class="page-actions"><a class="btn" href="check-out.html">Back</a></div>
+  </section>
+
+  <!-- ============ 3. Pay the remaining balance ============ -->
+  <section data-view="pay" hidden>
+    <div class="co-grid co-g-pay">
+      <section class="panel" aria-labelledby="pBalT">
+        <h2 id="pBalT">Balance to pay</h2>
+        <p class="co-who" id="pWho"></p>
+        <div class="table-wrap">
+          <table class="co-bill">
+            <thead><tr><th>Item</th><th>Source</th><th class="r">Amount</th></tr></thead>
+            <tbody id="pRows"></tbody>
+          </table>
+        </div>
+        <div class="co-totals" id="pTotals"></div>
+      </section>
+      <section class="panel" aria-labelledby="pCollT">
+        <h2 id="pCollT">Collect payment</h2>
+        <div id="payHostBal"></div>
+      </section>
+      <section class="panel" aria-labelledby="pRcpT">
+        <h2 id="pRcpT" class="co-blank"><span class="sr-only">Check-out receipt preview</span></h2>
+        <div class="co-receipt-card">
+          <h3>Check-out Receipt preview</h3>
+          <div class="co-receipt" id="pReceipt"></div>
+        </div>
+        <div class="co-receipt-actions one">
+          <button type="button" class="btn" id="pPrint" disabled hidden>Print receipt</button>
+          <a class="btn btn-dark" id="pContinue" href="#" aria-disabled="true">Continue to Summary</a>
+        </div>
+        <p class="msg" id="pMsg" role="status"></p>
+      </section>
+    </div>
+    <div class="page-actions"><a class="btn" href="check-out.html">Back</a></div>
+  </section>
+
+  <!-- ============ 4. Extend stay (and the "room is taken" version) ============ -->
+  <section data-view="extend" hidden>
+    <div class="co-grid co-g-extend" id="exGrid">
+      <section class="panel" aria-labelledby="exCurT">
+        <h2 id="exCurT">Current stay</h2>
+        <dl class="facts" id="exFacts"></dl>
+      </section>
+      <section class="panel" aria-labelledby="exAddT">
+        <h2 id="exAddT">Add nights</h2>
+        <div class="co-stepper-row">
+          <div class="co-field">
+            <label for="nightsIn">Nights to add</label>
+            <div class="co-stepper">
+              <button type="button" class="btn btn-brown" id="nMinus" aria-label="One night less">&minus;</button>
+              <input type="text" id="nightsIn" readonly aria-live="polite">
+              <button type="button" class="btn btn-brown" id="nPlus" aria-label="One night more">+</button>
+            </div>
+          </div>
+          <div class="co-field">
+            <label for="newOut">New check-out</label>
+            <input type="text" id="newOut" readonly>
+          </div>
+        </div>
+        <h3 class="co-sub" id="stripTitle"></h3>
+        <div class="nights-strip" id="strip"></div>
+
+        <div id="exNormal">
+          <table class="co-bill co-extra">
+            <thead><tr><th>Extra night</th><th class="r">Amount</th></tr></thead>
+            <tbody id="exRows"></tbody>
+          </table>
+          <div class="co-totals" id="exTotals"></div>
+        </div>
+
+        <div id="exConflict" hidden>
+          <p class="co-note" id="exNote" role="alert"></p>
+          <div class="co-option">
+            <div><b>Move to another room and extend</b><span id="exSameType"></span></div>
+            <a class="btn btn-brown" id="exChoose" href="#">Choose a Room</a>
+          </div>
+          <div class="co-option plain">
+            <div><b>Do not extend</b><span>Guest leaves at 12:00 noon. Late stay: &#8369;500 until 6 PM.<br>Past 6 PM: one more night, and the Admin decides because the room is held.</span></div>
+            <a class="btn" href="check-out.html">Back to Check-out list</a>
+          </div>
+        </div>
+      </section>
+      <section class="panel" id="exSummary" aria-labelledby="exSumT">
+        <h2 id="exSumT">Summary</h2>
+        <dl class="facts" id="exSumFacts"></dl>
+        <div class="co-actions">
+          <a class="btn btn-brown" id="exPay" href="#">Continue to Payment</a>
+          <a class="btn" id="exCancel" href="#">Cancel</a>
+        </div>
+      </section>
+    </div>
+    <div class="page-actions"><a class="btn" id="exBack" href="check-out.html">Back</a></div>
+  </section>
+
+  <!-- ============ 5. Pay for the extension ============ -->
+  <section data-view="extend-pay" hidden>
+    <div class="co-topbtn"><a class="btn btn-dark" id="xpSummary" href="#" aria-disabled="true">Continue to Summary</a></div>
+    <div class="co-grid co-g-expay">
+      <section class="panel" aria-labelledby="xpCollT">
+        <h2 id="xpCollT">Collect payment</h2>
+        <div id="payHostExt"></div>
+      </section>
+      <div class="co-side">
+        <section class="panel print-area" aria-labelledby="xpRcpT">
+          <h2 id="xpRcpT">Receipt</h2>
+          <div class="co-receipt" id="xpReceipt"></div>
+        </section>
+        <div class="co-receipt-actions">
+          <button type="button" class="btn" id="xpReprint" disabled>Reprint</button>
+          <button type="button" class="btn" id="xpPrint" disabled>Print</button>
+        </div>
+        <div class="co-confirmbox">
+          <a class="btn" id="xpCancel" href="#">Cancel</a>
+          <button type="button" class="btn btn-dark" id="xpConfirm" disabled>Confirm Extension</button>
+        </div>
+        <p class="msg" id="xpMsg" role="status"></p>
+      </div>
+    </div>
+    <div class="page-actions"><a class="btn" id="xpBack" href="#">Back</a></div>
+  </section>
+
+  <!-- Shown when the reservation in the link cannot be found / is not in-house -->
+  <section data-view="missing" hidden>
+    <section class="panel">
+      <h2>No guest selected</h2>
+      <p>Check-out is for guests who are in the house. Pick the guest from the Check-out list.</p>
+      <p><a class="btn btn-dark" href="check-out.html">Go to Check-out list</a></p>
+    </section>
+  </section>
+</main>
+
+<dialog id="doneDialog" aria-labelledby="doneTitle">
+  <div class="dialog-body">
+    <div class="dialog-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5 9.5 18 20 6.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <div>
+      <h2 id="doneTitle">Checked out</h2>
+      <p id="doneText"></p>
+    </div>
+  </div>
+  <div class="dialog-actions">
+    <a class="btn" id="doneLink" href="check-out.html">Back to Check-Out list</a>
+  </div>
+</dialog>
+
+<!-- Payment widget, used by both payment screens -->
+<template id="payTpl">
+  <div class="co-pay">
+    <div class="co-methods" role="group" aria-label="Payment method">
+      <button type="button" class="btn btn-dark" data-method="Cash">Cash</button>
+      <button type="button" class="btn" data-method="Card">Card</button>
+      <button type="button" class="btn" data-method="E-Wallet">E-Wallet</button>
+    </div>
+    <div class="co-linkrow">
+      <button type="button" class="btn btn-dark" data-act="link">CREATE PAYMENT LINK</button>
+      <div class="co-state"><i>Payment Status:</i><span class="pill warn" data-el="status">Pending</span></div>
+    </div>
+    <div class="co-qr">QR CODE HOLDER</div>
+    <p class="co-valid" data-el="timer">Valid 30:00</p>
+    <div class="co-payfoot">
+      <button type="button" class="btn" data-act="retry">Retry (If Failed)</button>
+      <button type="button" class="link-btn" data-act="simulate" hidden>Simulate paid (demo)</button>
+      <button type="button" class="btn btn-dark" data-act="cash">Confirm Cash Received</button>
+    </div>
+  </div>
+</template>
+
+<script src="frontdesk-data.js"></script>
+<script src="check-out.js"></script>
+</body>
+</html>

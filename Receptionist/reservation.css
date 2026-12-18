@@ -1,0 +1,78 @@
+body.rsv { background: var(--cream); color: var(--dark); }
+.nav { height: 108px; background: var(--dark); color: var(--cream); display: flex; align-items: center; padding: 0 27px 0 28px; }
+.nav .home { min-width: 0; width: 46px; flex: none; margin-right: 16px; border: 0; color: #cdbfb2; }
+.nav strong { font: 700 40px Lora, serif; width: 454px; }
+.nav a, .nav button { align-self: stretch; display: grid; place-items: center; width: 182px; flex: none; border: 0; border-block: 9px solid transparent; background: none; color: #8d7b6d; font-size: 18px; text-decoration: none; position: relative; }
+.nav .on { color: #fff; }
+.nav .on::after { content: ''; position: absolute; bottom: -9px; width: 96px; height: 9px; background: var(--tan); }
+.nav .user { margin-left: auto; background: var(--brown); border-radius: 40px; width: 282px; height: 66px; display: grid; place-items: center; font-size: 18px; flex: none; }
+.rsv main { padding: 24px 30px 30px; }
+.rsv h1 { font: 700 48px Lora, serif; margin: 0 10px 28px; }
+.rsv h2 { font: 700 23px Lora, serif; color: var(--muted); padding-bottom: 12px; margin-bottom: 14px; border-bottom: 2px solid #c5b6a9; }
+.panel { background: #fff; border: 2px solid var(--tan); border-radius: 8px; padding: 22px 30px; min-width: 0; }
+.row { display: grid; gap: 16px; margin-bottom: 16px; }
+.two { grid-template-columns: 1fr 1fr; }
+.three { grid-template-columns: 1fr 1fr 1fr; }
+.four { grid-template-columns: repeat(4, 1fr); }
+.rsv form { width: auto; max-width: none; margin: 0; background: none; border: 0; }
+.rsv .field label { display: block; font-size: 16px; font-weight: 400; color: var(--muted); margin-bottom: 4px; }
+.rsv .field input { width: 100%; height: 44px; padding: 0 16px; font-size: 18px; border: 2px solid var(--muted); border-radius: 4px; }
+.rsv .field input[data-picker] { padding-right: 48px; background-size: 24px; background-position: right 12px center; }
+.rsv table { width: 100%; border-collapse: collapse; text-align: left; font-size: 17px; }
+.rsv th { background: var(--beige); padding: 16px 12px; font-size: 15px; }
+.rsv td { padding: 12px; border-bottom: 2px solid var(--tan); }
+.rsv tr.picked td { background: var(--tan); color: #fff; }
+.rsv .btn { font-size: 17px; padding: 10px 28px; }
+.badge { display: inline-block; background: #e9c88f; color: var(--dark); font-size: 13px; font-weight: 700; border-radius: 20px; padding: 2px 10px; margin-left: 8px; }
+.pill { display: inline-block; min-width: 104px; text-align: center; border-radius: 20px; padding: 4px 12px; font-weight: 700; font-size: 14px; }
+.tip { background: var(--beige); border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; font-size: 16px; }
+.fine { font-size: 13px; color: var(--muted); margin-top: 10px; }
+.available { background: #99e17b; } .reserved { background: #99c5ff; } .occupied { background: #cc4e00; color: #fff; }
+.out { background: #7a0000; color: #fff; } .pending { background: #eeeb86; color: #a8660d; }
+.legend { display: flex; gap: 28px; font-size: 16px; margin-bottom: 12px; }
+.legend i { display: inline-block; width: 14px; height: 14px; margin-right: 6px; }
+.scroll { overflow: auto; max-height: 260px; }
+.cal { display: grid; grid-auto-rows: 44px; gap: 8px 16px; width: max-content; }
+.cal span { border-radius: 4px; }
+.cal b { position: sticky; left: 0; background: #fff; align-self: stretch; display: grid; place-items: center; font-size: 19px; }
+.stat { background: #fff; border: 2px solid var(--tan); border-radius: 8px; padding: 16px; text-align: center; }
+.stat b { display: block; font: 700 48px Lora, serif; }
+.action { background: var(--brown); color: var(--cream); border: 0; border-radius: 8px; padding: 20px; text-align: left; text-decoration: none; font-size: 15px; }
+.action b { display: block; font: 700 34px Lora, serif; margin-bottom: 24px; }
+.board { display: grid; grid-template-columns: repeat(10, 1fr); gap: 10px; }
+.board span { border-radius: 4px; padding: 14px; text-align: center; font-weight: 700; font-size: 20px; }
+.create { display: grid; grid-template-columns: 540px 1fr 540px; gap: 18px; align-items: start; }
+.card { display: block; width: 100%; text-align: left; background: var(--beige); border: 3px solid transparent; border-radius: 10px; padding: 14px 24px; margin-bottom: 12px; color: var(--dark); font-size: 16px; }
+.card b { font-size: 20px; display: block; }
+.type { background: #fff; border: 1px solid var(--brown); display: flex; justify-content: space-between; align-items: center; }
+.card.picked { border: 3px solid var(--brown); background: var(--beige); }
+.card:disabled { opacity: .45; cursor: not-allowed; }
+.plans { display: flex; gap: 24px; margin: 6px 0 18px; }
+.plans .btn { flex: 1; }
+.bill #bill > div { display: flex; justify-content: space-between; font-size: 19px; padding: 14px 0; }
+.bill #bill > .total { border-block: 2px solid var(--tan); font: 700 24px Lora, serif; margin: 14px 0 30px; }
+.center { text-align: center; }
+.back { display: flex; justify-content: flex-end; margin-top: 24px; }
+.rsv a.btn { text-decoration: none; }
+@media (max-width: 900px) {
+  .two, .three, .four, .create { grid-template-columns: 1fr; }
+  .board { grid-template-columns: repeat(5, 1fr); }
+  .nav { height: auto; flex-wrap: wrap; padding: 12px; }
+  .nav a, .nav button { width: auto; padding: 8px; }
+  .nav strong { width: auto; margin-right: auto; }
+  .nav .user { width: auto; padding: 0 20px; }
+  .rsv table { font-size: 14px; }
+}
+.rsv .field select { width: 100%; height: 44px; font-size: 18px; border: 2px solid var(--muted); border-radius: 4px; padding: 0 12px; background: #fff; }
+.rsv .field input[aria-invalid="true"] { border-color: #a12318; background-color: #fdeeee; }
+@media (min-width: 901px) and (max-width: 1919px) { .nav strong { width: auto; margin-right: auto; } .nav a, .nav button { width: 150px; } }
+.calbar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; font-size: 16px; }
+.calbar select { height: 40px; padding: 0 12px; font-size: 16px; color: var(--dark); border: 2px solid var(--muted); border-radius: 4px; background: #fff; }
+.cal button { border: 0; border-radius: 4px; cursor: pointer; }
+.cal button:hover { filter: brightness(.9); }
+.cal .day { background: #fff; font-weight: 700; font-size: 17px; color: var(--dark); }
+.cal .day.sel { background: var(--dark); color: var(--cream); }
+.cal button.sel:not(.day) { box-shadow: inset 0 0 0 4px var(--dark); }
+.rsv tr[data-type] { cursor: pointer; }
+.cal .day, .cal b:first-child { position: sticky; top: 0; z-index: 1; }
+.cal b:first-child { z-index: 2; }

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oakhaven | Payment</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="reservation.css"><link rel="stylesheet" href="payment.css">
+<script src="fit.js"></script>
+<link rel="icon" href="logo.png">
+  <link rel="stylesheet" href="oak-nav.css">
+</head>
+<body class="rsv fix">
+<script src="nav.js" data-active="payments"></script>
+<main>
+<h1>Payment</h1>
+<section class="panel" id="unpaid" hidden><h2>Unpaid reservations</h2><div id="unpaidList"></div></section>
+<div class="create" id="pay" hidden>
+<section class="panel due"><h2 id="billTitle">Bill</h2><div class="head"><span>Item</span><span>Amount</span></div><div id="items"></div>
+<div class="field senior"><label for="scId">Senior/PWD discount (optional)</label><input id="scId" placeholder="ID number" autocomplete="off"></div><div id="due"></div>
+<button class="textlink" id="later">Reserve only (pay later)</button></section>
+<section class="panel collect"><h2>Collect payment</h2>
+<div class="methods" id="methods"><button class="btn btn-dark" data-method="Cash">Cash</button><button class="btn" data-method="Card">Card</button><button class="btn" data-method="E-Wallet">E-Wallet</button></div>
+<div class="linkrow"><button class="btn btn-dark" id="link">CREATE PAYMENT LINK</button><div class="state"><i>Payment Status:</i><span class="pill pending" id="status">Pending</span></div></div>
+<div class="qr">QR CODE HOLDER</div><p class="valid" id="timer">Valid 30:00</p>
+<div class="foot"><button class="btn" id="retry">Retry (If Failed)</button><button class="textlink" id="simulate" hidden>Simulate paid (demo)</button><button class="btn" id="cash">Confirm Cash Received</button></div></section>
+<div class="side"><section class="panel receipt"><div id="receipt"><h2>Receipt</h2><p>The receipt appears after payment.</p></div></section>
+<div id="after" hidden><div class="pair"><button class="btn" data-print>Reprint</button><button class="btn" data-print>Print</button></div>
+<div class="checkin"><h3>Check-In?</h3><div class="pair"><a class="btn btn-dark center" href="reservation-dashboard.html">NO</a><button class="btn btn-dark" id="checkin">YES</button></div></div></div></div>
+</div>
+</main>
+<script src="script.js"></script>
+<script src="reservation.js"></script>
+<script src="payment.js"></script>
+</body>
+</html>

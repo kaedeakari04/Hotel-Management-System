@@ -37,6 +37,41 @@ if ($('guestForm')) {
     $('province').required = $('country').value === 'Philippines';
   });
 
+  // ----- Field validations -----
+  const val = (id) => $(id).value.trim();
+  const isPH = () => $('country').value === 'Philippines';
+  const same = (a, b) => String(a || '').toLowerCase().replace(/[\s-]/g, '') === b.toLowerCase().replace(/[\s-]/g, '');
+  const taken = (key, id) => loadGuests().some((g) => val(id) && same(g[key], val(id)));
+  const nameRule = (label, optional) => (v) => (!v && optional) || /^\p{L}[\p{L}\p{M} .'’-]{0,49}$/u.test(v) ? '' : `${label}: use letters only (up to 50).`;
+  const age = (s) => {
+    const [m, d, y] = s.split('/').map(Number);
+    const now = new Date();
+    return now.getFullYear() - y - (now < new Date(now.getFullYear(), m - 1, d) ? 1 : 0);
+  };
+
+  const rules = {
+    firstName: nameRule('First name'),
+    middleName: nameRule('Middle name', true),
+    lastName: nameRule('Last name'),
+    nationality: nameRule('Nationality'),
+    birthDate: (v) => !v ? 'Choose the date of birth.' : age(v) < 18 ? 'The booking guest must be at least 18 years old.' : '',
+    guestEmail: (v) => !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(v) ? 'Enter a valid email, e.g. name@gmail.com.' : taken('guestEmail', 'guestEmail') ? 'This email is already registered.' : '',
+    phone: (v) => !/^\+?[\d\s-]+$/.test(v) || !/^\d{7,15}$/.test(v.replace(/\D/g, '')) ? 'Enter 7 to 15 digits.' : taken('phone', 'phone') ? 'This contact number is already registered.' : '',
+    street: (v) => v.length < 3 || v.length > 100 ? 'Enter the street or house number (3 to 100 characters).' : '',
+    city: (v) => v.length < 2 || v.length > 60 ? 'Enter the city or municipality.' : '',
+    zip: (v) => (isPH() ? /^\d{4}$/ : /^[A-Za-z0-9 -]{3,10}$/).test(v) ? '' : isPH() ? 'A Philippine ZIP code has 4 digits.' : 'Enter a valid ZIP or postal code.',
+    idNumber: (v) => !/^[A-Za-z0-9 -]{5,25}$/.test(v) ? 'Use 5 to 25 letters, numbers, spaces or dashes.' : taken('idNumber', 'idNumber') ? 'This ID number is already registered.' : '',
+    idExpiry: (v) => !v && ['Passport', 'Driver’s License'].includes($('idType').value) ? 'This ID type needs an expiration date.' : '',
+    notes: (v) => v.length > 500 ? 'Keep remarks within 500 characters.' : '',
+  };
+  const check = (id) => $(id).setCustomValidity(rules[id](val(id)));
+  const checkAll = () => Object.keys(rules).forEach(check);
+  Object.keys(rules).forEach((id) => $(id).addEventListener('input', () => check(id)));
+  // Runs before the browser checks the form, so calendar values are included
+  form.querySelector('[type=submit]').addEventListener('click', checkAll);
+  ['country', 'idType'].forEach((id) => $(id).addEventListener('change', checkAll));
+  form.addEventListener('reset', () => Object.keys(rules).forEach((id) => $(id).setCustomValidity('')));
+
   // ----- ID image -----
   const showError = (msg) => { $('idError').textContent = msg; $('idError').hidden = !msg; };
 
@@ -130,7 +165,10 @@ if ($('guestForm')) {
   }
 
   $('noBtn').addEventListener('click', () => finish('Guest saved.'));
-  $('yesBtn').addEventListener('click', () => finish('Guest saved. Room Reservation page: coming soon.'));
+  $('yesBtn').addEventListener('click', () => {
+    const guest = saveGuest();
+    if (guest) location.href = 'reservation.html?guest=' + encodeURIComponent(guest.id);
+  });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('overlay').hidden = true; });
 
   form.addEventListener('reset', () => {

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Room Transfer | Oakhaven</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@400;500;600;700&family=Roboto+Slab:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="frontdesk-base.css">
+  <link rel="stylesheet" href="oakhaven-reference.css">
+  <link rel="stylesheet" href="oak-nav.css">
+  <script src="fit.js"></script>
+</head>
+<body class="reference-page transfer-reference">
+<script src="nav.js" data-active="checkin"></script>
+<main class="page reference-main">
+  <h1 id="pageTitle">Room Transfer</h1>
+  <div class="transfer-reference-grid">
+    <section class="panel transfer-guest" aria-labelledby="curTitle">
+      <h2 id="curTitle">Guest and current room</h2>
+      <dl class="facts">
+        <dt>Guest</dt><dd id="fGuest"></dd>
+        <dt>Guest ID</dt><dd id="fGuestId"></dd>
+        <dt>Reservation</dt><dd id="fRes"></dd>
+        <dt>Room</dt><dd id="fRoom"></dd>
+        <dt>Check-in</dt><dd id="fIn"></dd>
+        <dt>Check-out</dt><dd id="fOut"></dd>
+        <dt>Nights</dt><dd id="fNights"></dd>
+      </dl>
+      <label for="reason" class="reason-label">Room Transfer Reason</label>
+      <textarea id="reason" placeholder="Enter reason for room transfer" required></textarea>
+    </section>
+
+    <section class="panel transfer-choose" aria-labelledby="pickTitle">
+      <h2 id="pickTitle">Choose new room</h2>
+      <div class="filters">
+        <span class="filter-caption">Room Type:</span>
+        <span class="chip" id="typeChip"></span>
+        <label for="floorSel">Floor:</label>
+        <select id="floorSel"><option value="all">All</option></select>
+      </div>
+      <fieldset class="rooms" id="roomList">
+        <legend class="sr-only">Select an available room</legend>
+      </fieldset>
+    </section>
+
+    <section class="panel transfer-confirm" aria-labelledby="confTitle">
+      <h2 id="confTitle">Confirm</h2>
+      <div class="swap" aria-live="polite">
+        <div class="box" id="fromBox"></div>
+        <svg viewBox="0 0 36 20" aria-hidden="true"><path d="M2 10h30M24 3l8 7-8 7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <div class="box to is-empty" id="toBox">Choose a room<small>To</small></div>
+      </div>
+      <div class="confirm-stack">
+        <button type="button" class="btn btn-brown" id="confirmBtn" disabled>Confirm transfer</button>
+        <a class="btn" id="cancelBtn" href="check-in.html#inhouse">Cancel</a>
+      </div>
+      <p id="formMsg" class="msg" role="status"></p>
+    </section>
+  </div>
+  <div class="page-actions"><a class="btn btn-brown" id="backBtn" href="check-in.html#inhouse">Back</a></div>
+</main>
+<dialog id="doneDialog" aria-labelledby="doneTitle">
+  <div class="dialog-body"><div class="dialog-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5 9.5 18 20 6.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div><h2 id="doneTitle">Transfer confirmed</h2><p id="doneText"></p></div></div>
+  <div class="dialog-actions"><a class="btn" id="doneLink" href="check-in.html#inhouse">Back to Check-in</a></div>
+</dialog>
+<script src="frontdesk-data.js"></script>
+<script src="room-transfer.js"></script>
+</body>
+</html>

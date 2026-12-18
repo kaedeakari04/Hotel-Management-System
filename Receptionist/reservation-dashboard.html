@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oakhaven | Front Desk Dashboard</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="reservation.css">
+<script src="fit.js"></script>
+<link rel="icon" href="logo.png">
+  <link rel="stylesheet" href="oak-nav.css">
+</head>
+<body class="rsv">
+<script src="nav.js" data-active="dashboard"></script>
+<main>
+<h1>Front Desk Dashboard</h1>
+<div class="row four" id="stats"></div>
+<div class="row four">
+<a class="action" href="search.html"><b>Search rooms</b>Start a booking</a>
+<a class="action" href="reservation.html"><b>Reserve a Room</b>Book and pay (walk-in or call)</a>
+<a class="action" href="check-in.html"><b>Check-in</b>Arrival list</a>
+<a class="action" href="check-out.html"><b>Check-out</b>Settle the bill</a>
+</div>
+<div class="row two">
+<section class="panel"><h2>Arrival list</h2><div class="scroll"><table><thead><tr><th>Ref</th><th>Guest</th><th>Room type</th><th>Status</th></tr></thead><tbody id="arrivals"></tbody></table></div></section>
+<section class="panel"><h2>Departure list (check-out 12:00 noon)</h2><div class="scroll"><table><thead><tr><th>Guest</th><th>Room</th><th>Balance</th><th>Bill status</th></tr></thead><tbody id="departures"></tbody></table></div></section>
+</div>
+<section class="panel"><h2>Room status board</h2><div class="legend"><span><i class="available"></i>Available</span><span><i class="reserved"></i>Reserved</span><span><i class="occupied"></i>Occupied</span><span><i class="out"></i>Out of Service</span></div><div class="board" id="board"></div></section>
+</main>
+<script src="script.js"></script>
+<script src="reservation.js"></script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+/* Iisang menu sa lahat ng page */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Lora:wght@700&display=swap');
+html body header.oak-topbar.oak-topbar.oak-topbar { display: flex; flex-wrap: nowrap; align-items: center; gap: 0; box-sizing: border-box; width: 100%; height: 108px; min-height: 108px; margin: 0; padding: 0 28px; background: #2e1b10; color: #fff; box-shadow: none; font-family: Inter, Arial, sans-serif; }
+html body header.oak-topbar.oak-topbar.oak-topbar .oak-home { display: grid; place-items: center; flex: none; width: 52px; height: 52px; margin-right: 14px; color: #d8c5b2; }
+html body header.oak-topbar.oak-topbar.oak-topbar .oak-home svg { width: 42px; height: 42px; }
+html body header.oak-topbar.oak-topbar.oak-topbar .oak-brand { display: flex; align-items: center; flex: none; gap: 14px; color: #fff; text-decoration: none; font: 700 36px/1 Lora, Georgia, serif; letter-spacing: 0; }
+html body header.oak-topbar.oak-topbar.oak-topbar .oak-brand img { width: 72px; height: 72px; object-fit: contain; }
+html body header.oak-topbar.oak-topbar.oak-topbar nav.oak-nav { display: flex; order: 0; flex: 1; justify-content: center; align-items: stretch; height: 108px; min-width: 0; gap: 8px; margin: 0; padding: 0; overflow-x: auto; background: none; }
+html body header.oak-topbar.oak-topbar.oak-topbar nav.oak-nav > * { display: flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 150px; height: 108px; min-height: 0; margin: 0; padding: 0 8px; border: 0; border-top: 9px solid transparent; border-bottom: 9px solid transparent; border-radius: 0; background: none; color: #cbb9aa; text-decoration: none; font: 400 18px/1 Inter, Arial, sans-serif; white-space: nowrap; }
+html body header.oak-topbar.oak-topbar.oak-topbar nav.oak-nav > a[aria-current="page"] { color: #fff; border-bottom-color: #9e8975; }
+html body header.oak-topbar.oak-topbar.oak-topbar nav.oak-nav > .oak-nav-disabled { opacity: .45; cursor: default; }
+html body header.oak-topbar.oak-topbar.oak-topbar .oak-user { flex: none; min-width: 0; margin: 0; padding: 22px 40px; border: 0; border-radius: 40px; background: #493326; color: #fff; font: 400 18px/1 Inter, Arial, sans-serif; white-space: nowrap; }
+@media (max-width: 900px) {
+  html body header.oak-topbar.oak-topbar.oak-topbar { flex-wrap: wrap; height: auto; padding: 10px; }
+  html body header.oak-topbar.oak-topbar.oak-topbar .oak-brand { font-size: 24px; }
+  html body header.oak-topbar.oak-topbar.oak-topbar nav.oak-nav { order: 3; flex: 1 0 100%; height: 48px; justify-content: flex-start; }
+  html body header.oak-topbar.oak-topbar.oak-topbar nav.oak-nav > * { height: 48px; min-width: 110px; }
+  html body header.oak-topbar.oak-topbar.oak-topbar .oak-user { margin-left: auto; padding: 12px 16px; }
+}
+/* Check-In at Room Transfer: kaparehong font at laki ng title ng ibang page */
+body.reference-page { font-family: Inter, Arial, sans-serif; }
+body.reference-page :is(button, input, select, textarea) { font-family: Inter, Arial, sans-serif; }
+body.reference-page .reference-main > h1 { font: 700 48px/1.2 Lora, Georgia, serif; margin: 6px 16px 26px; }
+body.reference-page .reference-main h2 { font-family: Lora, Georgia, serif; }
