@@ -1,0 +1,59 @@
+/* receipt.css - Official Receipt sheet (screen preview + print) */
+.or-sheet { width: 100%; max-width: 820px; margin: 0 auto; padding: 34px 42px 28px; background: #fff; color: #2e1b10; border: 1px solid #cdbaae; font: 400 14px/1.45 Inter, Arial, sans-serif; box-sizing: border-box; }
+.or-sheet * { box-sizing: border-box; }
+.or-head { display: grid; grid-template-columns: 112px 1fr auto; gap: 20px; align-items: center; padding-bottom: 18px; border-bottom: 3px double #4e3222; }
+.or-logo { width: 112px; height: 112px; object-fit: contain; border-radius: 50%; }
+.or-hotel h2 { margin: 0 0 2px; font: 700 26px/1.1 Lora, Georgia, serif; letter-spacing: .02em; }
+.or-hotel p { margin: 0; font-size: 12.5px; color: #685444; }
+.or-hotel .or-tag { margin-bottom: 6px; font-style: italic; color: #4e3222; }
+.or-meta { text-align: right; }
+.or-meta h1 { margin: 0 0 8px; font: 700 22px/1 Lora, Georgia, serif; text-transform: uppercase; letter-spacing: .06em; color: #4e3222; }
+.or-meta dl { display: grid; grid-template-columns: auto auto; gap: 3px 12px; margin: 0; font-size: 12.5px; justify-content: end; }
+.or-meta dt { color: #685444; text-align: right; }
+.or-meta dd { margin: 0; font-weight: 600; text-align: right; }
+.or-meta .ok { color: #2f6b1f; } .or-meta .due { color: #b3261e; }
+
+.or-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 18px 0; }
+.or-box { padding: 12px 16px; border: 1px solid #cdbaae; border-radius: 8px; background: #f8f3ed; }
+.or-box h3, .or-pay h3 { margin: 0 0 6px; font: 700 12px/1 Inter, Arial, sans-serif; text-transform: uppercase; letter-spacing: .08em; color: #9e8977; }
+.or-box dl { display: grid; grid-template-columns: 112px 1fr; gap: 3px 10px; margin: 0; }
+.or-box dt { color: #685444; } .or-box dd { margin: 0; font-weight: 600; }
+
+.or-items { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: 13.5px; }
+.or-items th { padding: 8px 10px; background: #4e3222; color: #fff; text-align: left; font-weight: 600; }
+.or-items td { padding: 8px 10px; border-bottom: 1px solid #e3d8cc; vertical-align: top; }
+.or-items .n { width: 34px; text-align: center; }
+.or-items .r { text-align: right; white-space: nowrap; }
+
+.or-bottom { display: grid; grid-template-columns: 1fr 300px; gap: 24px; margin-top: 16px; align-items: start; }
+.or-pay div { display: flex; justify-content: space-between; padding: 2px 0; }
+.or-totals div { display: flex; justify-content: space-between; padding: 5px 0; }
+.or-totals .grand { margin-top: 4px; padding: 10px 12px; background: #2e1b10; color: #fff; font: 700 16px/1.2 Inter, Arial, sans-serif; border-radius: 6px; }
+.or-small { margin: 6px 0 0; font-size: 11.5px; color: #685444; }
+
+.or-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 60px; margin-top: 54px; }
+.or-sign { text-align: center; }
+.or-sign .line { border-top: 1px solid #2e1b10; margin-bottom: 6px; }
+.or-sign p { margin: 0; font-size: 12.5px; }
+.or-thanks { margin: 26px 0 0; text-align: center; font: italic 700 15px/1.3 Lora, Georgia, serif; color: #4e3222; }
+.or-thanks.small { margin-top: 4px; font: 400 11.5px/1.3 Inter, Arial, sans-serif; color: #685444; }
+
+/* the receipt lives in #orPrint: hidden on screen, printed by the browser */
+#orPrint { display: none; }
+
+@media (max-width: 700px) {
+  .or-head { grid-template-columns: 80px 1fr; } .or-logo { width: 80px; height: 80px; } .or-meta { grid-column: 1 / -1; text-align: left; } .or-meta dl { justify-content: start; }
+  .or-grid, .or-bottom, .or-foot { grid-template-columns: 1fr; gap: 16px; }
+}
+
+@media print {
+  @page { size: A4; margin: 0; }   /* margin 0 also removes Chrome's date / URL header and footer */
+  html { zoom: 1 !important; }
+  body.print-or { background: #fff !important; }
+  body.print-or > *:not(#orPrint) { display: none !important; }
+  body.print-or #orPrint { display: block !important; }
+  body.print-or .or-sheet { border: 0; max-width: none; padding: 16mm 15mm; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .or-items tr, .or-box, .or-foot { break-inside: avoid; }
+}
+
+

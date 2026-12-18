@@ -233,7 +233,7 @@ if ($('arrivals')) {
   const arrive = all.filter((b) => +parseDate(b.in) === +today);
   const leave = all.filter((b) => +parseDate(b.out) === +today);
   const stat = (label, n, note) => `<div class="stat">${label}<b>${n}</b>${note}</div>`;
-  $('stats').innerHTML = stat('Available Rooms', count('available'), `of ${rooms.length}`)
+  $('stats').innerHTML = stat('Available Rooms for Today', count('available'), `of ${rooms.length}`)
     + stat('Occupied', count('occupied'), `${Math.round(count('occupied') / rooms.length * 100)}%`)
     + stat('Arrivals today', arrive.length, `${arrive.filter((b) => !b.receipt).length} unpaid`)
     + stat('Departures today', leave.length, `${leave.filter((b) => !b.receipt).length} with balance`);

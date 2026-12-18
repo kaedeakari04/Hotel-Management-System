@@ -10,6 +10,9 @@ html body header.oak-topbar.oak-topbar.oak-topbar nav.oak-nav > * { display: fle
 html body header.oak-topbar.oak-topbar.oak-topbar nav.oak-nav > a[aria-current="page"] { color: #fff; border-bottom-color: #9e8975; }
 html body header.oak-topbar.oak-topbar.oak-topbar nav.oak-nav > .oak-nav-disabled { opacity: .45; cursor: default; }
 html body header.oak-topbar.oak-topbar.oak-topbar .oak-user { flex: none; min-width: 0; margin: 0; padding: 22px 40px; border: 0; border-radius: 40px; background: #493326; color: #fff; font: 400 18px/1 Inter, Arial, sans-serif; white-space: nowrap; }
+html body header.oak-topbar.oak-topbar.oak-topbar .oak-title { flex: 1; margin: 0 0 0 28px; padding: 6px 0 6px 28px; border-left: 3px solid #9e8975; color: #fff; font: italic 700 32px/1.2 Inter, Arial, sans-serif; }
+html body header.oak-topbar.oak-topbar.oak-topbar .oak-back { flex: none; margin-left: auto; padding: 16px 44px; border: 1px solid #9e8975; border-radius: 12px; background: #493326; color: #fff; text-decoration: none; font: 600 18px/1 Inter, Arial, sans-serif; }
+html body header.oak-topbar.oak-topbar.oak-topbar .oak-back:hover { filter: brightness(1.2); }
 @media (max-width: 900px) {
   html body header.oak-topbar.oak-topbar.oak-topbar { flex-wrap: wrap; height: auto; padding: 10px; }
   html body header.oak-topbar.oak-topbar.oak-topbar .oak-brand { font-size: 24px; }

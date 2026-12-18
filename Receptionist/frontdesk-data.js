@@ -222,6 +222,230 @@
     return { ok: true, from, to: pick.no, reservation: res };
   }
 
+  /* ================= SERVICES ================= */
+ 
+const MAX_QTY = 20;
+ 
+const SERVICES = [
+  {
+    id: "spa",
+    name: "Spa massage",
+    info: "Relaxing massage treatment",
+    price: 1200
+  },
+  {
+    id: "breakfast",
+    name: "Breakfast",
+    info: "Breakfast meal service",
+    price: 450
+  },
+  {
+    id: "laundry",
+    name: "Laundry",
+    info: "Laundry and clothing care",
+    price: 300
+  },
+  {
+    id: "transport",
+    name: "Transportation",
+    info: "Hotel transportation service",
+    price: 800
+  },
+  {
+    id: "other",
+    name: "Other request",
+    info: "Additional guest request",
+    price: 0
+  }
+];
+ 
+function unpaidServices(id) {
+  const res = getReservation(id);
+ 
+  if (!res) return [];
+ 
+  return (res.charges || []).filter(
+    (c) => c.kind === "service" && !c.paid
+  );
+}
+
+function payServices(id, method) {
+  const state = load();
+
+  const res = state.reservations.find(
+    r => r.id === id
+  );
+
+  if (!res || res.status !== "checked-in") {
+    return {
+      ok: false,
+      error: "Only checked-in guests can pay for services."
+    };
+  }
+
+  if (!["Cash", "Card", "E-Wallet"].includes(method)) {
+    return {
+      ok: false,
+      error: "Invalid payment method."
+    };
+  }
+
+  const unpaid = res.charges.filter(
+    c => c.kind === "service" && !c.paid
+  );
+
+  if (!unpaid.length) {
+    return {
+      ok: false,
+      error: "No unpaid services found."
+    };
+  }
+
+  const receipt = takeReceipt(state);
+
+  const items = unpaid.map(c => ({ ...c }));
+
+  unpaid.forEach(c => {
+    c.paid = true;
+    c.method = method;
+    c.receipt = receipt;
+  });
+
+  save(state);
+
+  return {
+    ok: true,
+    receipt,
+    method,
+    paid: sumOf(unpaid),
+    items
+  };
+}
+ 
+function addServices(id, items, note = "") {
+  const state = load();
+ 
+  const res = state.reservations.find(
+    (r) => r.id === id
+  );
+ 
+  if (!res || res.status !== "checked-in") {
+    return {
+      ok: false,
+      error: "Select a checked-in guest."
+    };
+  }
+ 
+  if (!Array.isArray(items) || !items.length) {
+    return {
+      ok: false,
+      error: "Choose at least one service."
+    };
+  }
+ 
+  for (const item of items) {
+    const service = SERVICES.find(
+      (s) => s.id === item.id
+    );
+ 
+    if (
+      !service ||
+      !Number.isInteger(item.qty) ||
+      item.qty < 1 ||
+      item.qty > MAX_QTY
+    ) {
+      return {
+        ok: false,
+        error: "Invalid service or quantity."
+      };
+    }
+ 
+    if (item.id === "other" && !String(note).trim()) {
+      return {
+        ok: false,
+        error: "Add a note for the Other request."
+      };
+    }
+  }
+ 
+  const added = [];
+ 
+  for (const item of items) {
+    const service = SERVICES.find(
+      (s) => s.id === item.id
+    );
+ 
+    const label = service.id === "other"
+      ? `Other: ${String(note).trim()}`
+      : service.name;
+ 
+    const uniqueId =
+      "svc-" +
+      Date.now() +
+      "-" +
+      Math.random().toString(36).slice(2, 10);
+ 
+    const charge = {
+      id: uniqueId,
+      kind: "service",
+      source: "Service",
+      ref: "SRV-" + uniqueId.slice(-8).toUpperCase(),
+      label: item.qty > 1
+        ? `${label} x${item.qty}`
+        : label,
+      amount: money(service.price * item.qty),
+      paid: false,
+      method: null,
+      receipt: null
+    };
+ 
+    res.charges.push(charge);
+    added.push(charge);
+  }
+ 
+  save(state);
+ 
+  return {
+    ok: true,
+    added
+  };
+}
+ 
+function removeServiceRequest(id, requestId) {
+  const state = load();
+ 
+  const res = state.reservations.find(
+    (r) => r.id === id
+  );
+ 
+  if (!res || res.status !== "checked-in") {
+    return {
+      ok: false,
+      error: "Reservation not found or not checked in."
+    };
+  }
+ 
+  const index = res.charges.findIndex(
+    (c) =>
+      c.id === requestId &&
+      c.kind === "service" &&
+      !c.paid
+  );
+ 
+  if (index === -1) {
+    return {
+      ok: false,
+      error: "Unpaid service request not found."
+    };
+  }
+ 
+  res.charges.splice(index, 1);
+ 
+  save(state);
+ 
+  return { ok: true };
+}
+
 
   /* ================= Check-out ================= */
   const sumOf = (list) => money(list.reduce((n, c) => n + c.amount, 0));
@@ -365,6 +589,13 @@
   }
 
   window.FrontDesk = {
+  // Services
+  SERVICES,
+  MAX_QTY,
+  unpaidServices,
+  addServices,
+  removeServiceRequest,
+  payServices,
     // helpers
     today, fmt, addDays, nightsBetween, TYPE_LABEL, CHECK_IN_TIME, CHECK_OUT_TIME,
     // rooms (used by Housekeeping)
