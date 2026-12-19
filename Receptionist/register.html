@@ -17,58 +17,63 @@
     <p class="label">Guest ID</p>
     <div class="guest-id"><strong id="guestId"></strong><em>Auto-generated</em></div>
     <div class="grid">
-      <div class="field "><label for="firstName">First Name</label><input id="firstName" name="firstName" placeholder="Enter First Name" required></div>
+      <div class="field"><label for="namePrefix">Name Prefix (optional)</label><select id="namePrefix" name="namePrefix"><option value="">None</option><option>Mr.</option><option>Mrs.</option><option>Ms.</option><option>Mx.</option><option>Dr.</option><option>Prof.</option><option>Rev.</option></select></div>
+      <div class="field"><label for="firstName">First Name</label><input id="firstName" name="firstName" maxlength="50" autocomplete="given-name" placeholder="Enter First Name" required></div>
       <div class="field "><label for="middleName">Middle Name (optional)</label><input id="middleName" name="middleName" placeholder="Enter Middle Name"></div>
-      <div class="field "><label for="lastName">Last Name</label><input id="lastName" name="lastName" placeholder="Enter Last Name" required></div>
+      <div class="field"><label for="lastName">Last Name</label><input id="lastName" name="lastName" maxlength="50" autocomplete="family-name" placeholder="Enter Last Name" required></div>
+      <div class="field"><label for="nameSuffix">Name Suffix (optional)</label><select id="nameSuffix" name="nameSuffix"><option value="">None</option><option>Jr.</option><option>Sr.</option><option>II</option><option>III</option><option>IV</option><option>V</option></select></div>
       <div class="field"><span class="label">Gender</span><div class="radios">
         <label><input type="radio" name="gender" value="Male" required>Male</label>
         <label><input type="radio" name="gender" value="Female">Female</label>
         <label><input type="radio" name="gender" value="Other">Other</label>
       </div></div>
-      <div class="field "><label for="birthDate">Date of Birth</label><input id="birthDate" name="birthDate" type="text" required data-picker="past" placeholder="MM / DD / YYYY" inputmode="none" autocomplete="off"></div>
-      <div class="field "><label for="nationality">Nationality</label><input id="nationality" name="nationality" placeholder="e.g. Filipino" required></div>
+      <div class="field"><label for="birthDate">Date of Birth</label><input id="birthDate" name="birthDate" type="text" required data-picker="past" placeholder="MM / DD / YYYY" inputmode="none" autocomplete="off"></div>
+      <div class="field"><label for="nationality">Nationality</label><select id="nationality" name="nationality" required><option value="">Loading nationalities…</option></select></div>
     </div>
   </div>
   <div class="section-title"><span>2</span><h3>Contact Information</h3></div>
   <div class="section-body">
     <div class="grid">
-      <div class="field "><label for="guestEmail">Email Address</label><input id="guestEmail" name="guestEmail" type="email" placeholder="name@gmail.com" required></div>
-      <div class="field "><label for="phone">Contact Number</label><input id="phone" name="phone" type="tel" placeholder="+63 900 000 0000" required></div>
+      <div class="field"><label for="guestEmail">Email Address</label><input id="guestEmail" name="guestEmail" type="email" maxlength="254" autocomplete="email" placeholder="name@gmail.com" required></div>
+      <div class="field"><label for="countryCode">Country Calling Code</label><select id="countryCode" name="countryCode" autocomplete="tel-country-code" required><option value="">Loading country codes…</option></select></div>
+      <div class="field"><label for="phoneNumber">Phone Number</label><input id="phoneNumber" name="phoneNumber" type="tel" inputmode="tel" maxlength="20" autocomplete="tel-national" placeholder="900 000 0000" required></div>
     </div>
     <hr>
     <p class="subhead"><b>Home Address</b></p>
     <div class="grid">
-      <div class="field full"><label for="street">Street / House Number</label><input id="street" name="street" placeholder="Enter street / house number" required></div>
-      <div class="field "><label for="city">City / Municipality</label><input id="city" name="city" placeholder="Enter City" required></div>
-      <div class="field"><label for="province">Province</label><select id="province" name="province" required><option value="">Select Province</option><option>Metro Manila</option><option>Abra</option><option>Albay</option><option>Bataan</option><option>Batangas</option><option>Benguet</option><option>Bohol</option><option>Bulacan</option><option>Cagayan</option><option>Camarines Sur</option><option>Cavite</option><option>Cebu</option><option>Davao del Sur</option><option>Ilocos Norte</option><option>Ilocos Sur</option><option>Iloilo</option><option>Isabela</option><option>Laguna</option><option>La Union</option><option>Leyte</option><option>Negros Occidental</option><option>Nueva Ecija</option><option>Palawan</option><option>Pampanga</option><option>Pangasinan</option><option>Quezon</option><option>Rizal</option><option>Sorsogon</option><option>Tarlac</option><option>Zambales</option><option>Other / Not applicable</option></select></div>
-      <div class="field"><label for="country">Country</label><select id="country" name="country" required><option>Philippines</option><option>Australia</option><option>Canada</option><option>China</option><option>Japan</option><option>Singapore</option><option>South Korea</option><option>United Kingdom</option><option>United States</option><option>Other</option></select></div>
-      <div class="field "><label for="zip">ZIP Code</label><input id="zip" name="zip" placeholder="e.g. 4024" inputmode="numeric" required></div>
+      <div class="field"><label for="country">Country</label><select id="country" name="country" required><option value="">Loading countries…</option></select></div>
+      <div class="field"><label for="province">Province / State / Region</label><select id="province" name="province" required disabled><option value="">Select a country first</option></select></div>
+      <div class="field"><label for="city">City / Municipality</label><select id="city" name="city" required disabled><option value="">Select a province / state first</option></select></div>
+      <div class="field"><label for="zip">ZIP / Postal Code</label><select id="zip" name="zip" required disabled><option value="">Select a city first</option></select></div>
+      <div class="field full"><label for="street">Street / House No. / Lot / Block</label><input id="street" name="street" maxlength="100" autocomplete="street-address" placeholder="Enter street / house number" required></div>
     </div>
+    <p class="note" id="locationNote">Philippine province and city choices use the supplied PSA PSGC data. PSGC does not include ZIP codes, so enter the 4-digit ZIP code manually. Other countries use configured reference data when available.</p>
   </div>
   <div class="section-title"><span>3</span><h3>ID Verification</h3></div>
   <div class="section-body">
     <div class="grid three">
-      <div class="field"><label for="idType">ID Type</label><select id="idType" name="idType" required><option>Driver’s License</option><option>Passport</option><option>PhilSys National ID</option><option>UMID</option><option>SSS ID</option><option>PRC ID</option><option>Postal ID</option><option>Voter’s ID</option></select></div>
-      <div class="field "><label for="idNumber">ID Number</label><input id="idNumber" name="idNumber" placeholder="Enter ID number" required></div>
-      <div class="field "><label for="idExpiry">ID Expiration date (If applicable)</label><input id="idExpiry" name="idExpiry" type="text" data-picker="future" placeholder="MM / DD / YYYY" inputmode="none" autocomplete="off"></div>
+      <div class="field"><label for="idType">ID Type</label><select id="idType" name="idType" required><option>Passport</option><option>Driver's License</option><option>PhilSys National ID</option><option>UMID</option><option>SSS ID</option><option>PRC ID</option><option>Postal ID</option><option>Voter's ID</option><option>Senior Citizen ID</option><option>PWD ID</option><option>Student ID</option><option>Other Government-Issued ID</option></select></div>
+      <div class="field"><label for="idNumber">ID Number</label><input id="idNumber" name="idNumber" minlength="5" maxlength="25" pattern="[A-Za-z0-9\-]{5,25}" autocomplete="off" placeholder="5–25 letters, numbers, or hyphens" required></div>
+      <div class="field"><label for="idExpiry">ID Expiration date (optional)</label><input id="idExpiry" name="idExpiry" type="text" data-picker="future" placeholder="MM / DD / YYYY" inputmode="none" autocomplete="off"></div>
     </div>
-    <div class="id-actions">
-      <button type="button" class="btn btn-dark" id="uploadBtn">Upload ID Image</button>
-      <button type="button" class="btn btn-dark" id="cameraBtn">Take Photo of ID</button>
+    <div class="id-uploads">
+      <section class="id-upload" aria-labelledby="frontIdTitle">
+        <h4 id="frontIdTitle">Front of ID <span>(required)</span></h4>
+        <div class="preview id-preview"><p id="frontPlaceholder">Front of ID preview</p><img id="frontPhoto" alt="Front of ID preview" hidden></div>
+        <div class="id-actions"><button type="button" class="btn btn-dark" id="frontUploadBtn">Upload front</button><button type="button" class="btn" id="frontCameraBtn">Take photo</button></div>
+        <button type="button" class="btn image-remove" id="frontRemoveBtn" disabled>Remove front image</button>
+      </section>
+      <section class="id-upload" aria-labelledby="backIdTitle">
+        <h4 id="backIdTitle">Back of ID <span>(optional)</span></h4>
+        <div class="preview id-preview"><p id="backPlaceholder">Back of ID preview</p><img id="backPhoto" alt="Back of ID preview" hidden></div>
+        <div class="id-actions"><button type="button" class="btn btn-dark" id="backUploadBtn">Upload back</button><button type="button" class="btn" id="backCameraBtn">Take photo</button></div>
+        <button type="button" class="btn image-remove" id="backRemoveBtn" disabled>Remove back image</button>
+      </section>
     </div>
     <input type="file" id="fileInput" accept="image/jpeg,image/png" hidden>
-    <div class="preview">
-      <p id="placeholder">ID PICTURE PREVIEW</p>
-      <video id="video" autoplay playsinline hidden></video>
-      <img id="photo" alt="ID preview" hidden>
-    </div>
-    <p class="note">Accepted: JPG, PNG (max 5 MB). Required before saving.</p>
-    <p class="error" id="idError" hidden></p>
-    <div class="image-buttons">
-      <button type="button" class="btn" id="retakeBtn" disabled>Retake Photo</button>
-      <button type="button" class="btn" id="replaceBtn" disabled>Replace Image</button>
-      <button type="button" class="btn" id="removeBtn" disabled>Remove Image</button>
-    </div>
+    <video id="video" autoplay playsinline hidden></video>
+    <p class="note">Accepted: JPG or PNG, up to 5 MB per side. The front is required; the back is optional. Images stay in memory in demo mode and are not saved to browser storage. Configure the authenticated server upload before using real ID documents.</p>
+    <p class="error" id="idError" role="alert" aria-live="polite" hidden></p>
   </div>
   <div class="section-title"><span>4</span><h3>Additional Information</h3></div>
   <div class="section-body">
@@ -91,6 +96,11 @@
   </div>
 </div>
 <script src="script.js"></script>
+<script src="hms-config.js"></script>
+<script src="hms-api.js"></script>
+<script src="philippine-locations.js"></script>
+<script src="guest-directory.js"></script>
+<script src="guest-registration.js"></script>
 <script src="datepicker.js"></script>
 </body>
 </html>

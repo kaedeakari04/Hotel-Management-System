@@ -1,3 +1,15 @@
+if (window.HMSApi?.enabled()) {
+  window.HMSRemote.dispatch().catch((error) => {
+    console.error(error);
+    const main = document.querySelector("main");
+    if (main) {
+      const message = document.createElement("p");
+      message.className = "msg error";
+      message.textContent = error.message || "Unable to load check-out data.";
+      main.prepend(message);
+    }
+  });
+} else {
 /* Oakhaven Check-Out module. Load frontdesk-data.js and receipt.js first. */
 (function () {
   'use strict';
@@ -253,3 +265,4 @@
     box.textContent='Something went wrong loading this page: '+err.message;document.querySelector('main').prepend(box);
   }
 })();
+}

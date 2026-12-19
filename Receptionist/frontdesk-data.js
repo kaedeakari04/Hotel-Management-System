@@ -150,6 +150,39 @@
     return q ? load().reservations.find((r) => r.id.toUpperCase() === q) || null : null;
   }
 
+  function unpaidReservations() {
+    return load().reservations.filter(
+      (reservation) => reservation.status === "reserved" && !reservation.paid
+    );
+  }
+
+  function payReservation(id, method) {
+    const state = load();
+    const reservation = state.reservations.find((item) => item.id === id);
+    if (!reservation || reservation.status !== "reserved") {
+      return { ok: false, error: "Only active reservations can be paid here." };
+    }
+    if (!["Cash", "Card", "E-Wallet"].includes(method)) {
+      return { ok: false, error: "Invalid payment method." };
+    }
+
+    const due = (reservation.charges || []).filter(
+      (charge) => charge.kind === "booking" && !charge.paid
+    );
+    if (!due.length) return { ok: false, error: "This reservation is already paid." };
+
+    const receipt = takeReceipt(state);
+    due.forEach((charge) => Object.assign(charge, { paid: true, method, receipt }));
+    reservation.paid = true;
+    save(state);
+    return {
+      ok: true,
+      receipt,
+      method,
+      paid: due.reduce((total, charge) => total + charge.amount, 0),
+    };
+  }
+
   const arrivals = () =>
     load().reservations.filter((r) => r.status === "reserved" && r.arrive <= today());
   const inHouse = () => load().reservations.filter((r) => r.status === "checked-in");
@@ -602,7 +635,7 @@ function removeServiceRequest(id, requestId) {
     rooms: () => load().rooms,
     setRoomStatus: (no, status) => { const st = load(); const r = roomOf(st, no); if (r) { r.status = status; save(st); } },
     // data
-    getReservation, arrivals, inHouse, transfers, checkInProblem, checkIn, roomOptions, transfer, reset,
+    getReservation, unpaidReservations, payReservation, arrivals, inHouse, transfers, checkInProblem, checkIn, roomOptions, transfer, reset,
     // money + check-out
     RATES, LATE_FEE, MAX_EXTEND, money, stayCharge, nowMins, peekReceipt,
     summary, listFor, payBalance, checkOut, extendQuote, extend,

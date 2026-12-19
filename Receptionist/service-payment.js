@@ -1,3 +1,10 @@
+if (window.HMSApi?.enabled()) {
+  window.HMSRemote.dispatch().catch((error) => {
+    console.error(error);
+    const message = document.getElementById("servicePayMessage");
+    if (message) message.textContent = error.message || "Unable to load payment data.";
+  });
+} else {
 /* Oakhaven Service Payment demo. Requires frontdesk-data.js and service-payment.html. */
 (() => {
   'use strict';
@@ -96,3 +103,4 @@
   $('print').addEventListener('click',printReceipt);
   $('reprint').addEventListener('click',printReceipt);
 })();
+}

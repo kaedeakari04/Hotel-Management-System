@@ -1,3 +1,10 @@
+if (window.HMSApi?.enabled()) {
+  window.HMSRemote.dispatch().catch((error) => {
+    console.error(error);
+    const message = document.getElementById("msg");
+    if (message) message.textContent = error.message || "Unable to load service data.";
+  });
+} else {
 // Oakhaven Hotel Management System
 // Services Page
 // Service requests remain unpaid until payment or check-out.
@@ -422,3 +429,4 @@
   drawAll();
 
 })();
+}
