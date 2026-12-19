@@ -52,7 +52,12 @@
     }} catch(e) { console.warn('Housekeeping storage unavailable',e); }
     return mem=seed();
   }
-  function put() { try { localStorage.setItem(KEY,JSON.stringify(get())); } catch(e) { toast('Could not save. Check browser storage.'); } }
+  function put() { try { localStorage.setItem(KEY,JSON.stringify(get())); return true; } catch(e) { toast('Could not save. Browser storage may be full.'); return false; } }
+  /* Put a saved snapshot back into the live state object (keeps existing references valid). */
+  function restoreState(snap) { const S=get(); for(const k of Object.keys(S))delete S[k]; Object.assign(S,JSON.parse(snap)); }
+  /* Run fn (which changes the state) and save it. If saving fails, undo the change and return false. */
+  function commit(fn) { const snap=JSON.stringify(get()); fn(); if(put())return true; restoreState(snap); return false; }
+  const SAVE_FAIL='Could not save. Browser storage may be full: remove the photo(s) or free up space, then try again.';
   const rooms = () => FD.rooms();
   const roomInfo = no => rooms().find(r=>r.no===Number(no));
   function release(no,id) { const r=roomInfo(no); if(r?.status==='out-of-service' && !get().incidents.some(x=>x.id!==id && x.room===no && x.oos && x.status!=='Resolved')) FD.setRoomStatus(no,'available'); }
@@ -64,7 +69,99 @@
   const locationFields = (where='Room',room='',area='') => `${field('Location',opts('where',['Room','Hotel area'],where))}<div class="grid2"><div class="field" id="roomF"><label for="room">Room</label>${roomSelect(room)}</div><div class="field" id="areaF"><label for="area">Hotel area</label><input id="area" name="area" maxlength="60" value="${esc(area)}" placeholder="e.g. Lobby"></div></div>`;
   function bindLocation(f) { const sync=()=>{ const room=f.elements.where.value==='Room'; $('roomF').hidden=!room; $('areaF').hidden=room; f.elements.room.required=room; f.elements.area.required=!room; }; f.addEventListener('change',sync);sync();return sync; }
   const formData = f => Object.fromEntries(new FormData(f));
-  const locationOf = d => d.where==='Room'?'Room '+d.room:d.area.trim();
+  /* ================= VALIDATION ================= */
+  const ITYPES=['Hazard','Damage','Injury','Fire / emergency','Guest complaint','Other'];
+  const MAX_PHOTOS=5, MAX_MB=5;
+  const V={
+    text:/[\p{L}\p{N}]/u,
+    name:/^\p{L}[\p{L}\s.'-]*$/u,
+    place:/^[\p{L}\p{N}][\p{L}\p{N}\s.,'&/()-]*$/u,
+    clean:s=>String(s??'').replace(/\s+/g,' ').trim(),
+    digits:s=>String(s??'').replace(/\D/g,''),
+    phone(s){return /^09\d{9}$/.test(V.clean(s));}
+  };
+  const locationOf = d => d.where==='Room'?'Room '+d.room:V.clean(d.area);
+  function photoError(file){
+    if(!['image/jpeg','image/png'].includes(file.type)) return `${file.name||'That file'} is not a JPG or PNG image.`;
+    if(!file.size) return `${file.name||'That file'} is empty.`;
+    if(file.size>MAX_MB*1024*1024) return `${file.name||'That photo'} is larger than ${MAX_MB} MB.`;
+    return null;
+  }
+  /* Inline field errors: showErrors(form, [[fieldName, message], ...]) returns true when there are none. */
+  function showErrors(f,errs){
+    f.querySelectorAll('.err').forEach(e=>e.remove());
+    f.querySelectorAll('[aria-invalid]').forEach(e=>e.removeAttribute('aria-invalid'));
+    if(!f._live){f._live=1;const clear=e=>{const n=e.target.name;if(!n)return;e.target.removeAttribute('aria-invalid');document.getElementById('err-'+n)?.remove();};f.addEventListener('input',clear);f.addEventListener('change',clear);}
+    let first=null;
+    errs.forEach(([name,msg])=>{
+      let el=f.elements.namedItem(name);if(el instanceof RadioNodeList)el=el[0];if(!el)return;
+      const p=document.createElement('p');p.className='err';p.id='err-'+name;p.setAttribute('role','alert');p.textContent=msg;
+      (el.closest('.field')||el.parentElement).append(p);
+      el.setAttribute('aria-invalid','true');el.setAttribute('aria-describedby',p.id);first||=el;
+    });
+    const m=$('msg');if(m)m.textContent=errs.length?`Please fix ${errs.length} problem${errs.length>1?'s':''} before continuing.`:'';
+    first?.focus();
+    return !errs.length;
+  }
+  const chk={
+    oneOf:(d,name,arr,label)=>arr.includes(d[name])?null:[name,`Choose a valid ${label}.`],
+    location(d){
+      if(d.where==='Room'){
+        if(!d.room)return['room','Select a room.'];
+        if(!roomInfo(d.room))return['room','That room does not exist.'];
+        return null;
+      }
+      if(d.where!=='Hotel area')return['where','Choose Room or Hotel area.'];
+      const a=V.clean(d.area);
+      if(!a)return['area','Enter the hotel area.'];
+      if(a.length<2)return['area','Hotel area must be at least 2 characters.'];
+      if(a.length>60)return['area','Hotel area must be 60 characters or fewer.'];
+      if(!V.place.test(a))return['area','Use letters and numbers only (e.g. Lobby).'];
+      return null;
+    },
+    details(d,min=10){
+      const t=V.clean(d.details);
+      if(!t)return['details','Details are required.'];
+      if(t.length<min)return['details',`Add more detail (at least ${min} characters).`];
+      if(d.details.length>400)return['details','Details must be 400 characters or fewer.'];
+      if(!V.text.test(t))return['details','Details must include words, not only symbols.'];
+      return null;
+    },
+    optionalName(d,field,label){
+      const n=V.clean(d[field]);if(!n)return null;
+      if(n.length<2||n.length>60||!V.name.test(n))return[field,`${label} must be 2-60 letters (spaces, . ' - allowed).`];
+      return null;
+    }
+  };
+  const sameLoc=(x,d)=>String(x.loc||'').toLowerCase()===locationOf(d).toLowerCase();
+  function checkIncident(d,S){
+    const E=[],push=x=>x&&E.push(x);
+    push(chk.oneOf(d,'type',ITYPES,'incident type'));
+    push(chk.location(d));
+    push(chk.optionalName(d,'guest','Guest name'));
+    push(chk.oneOf(d,'urgency',URG,'urgency'));
+    push(chk.details(d));
+    if(d.type==='Fire / emergency'&&!['High','Emergency'].includes(d.urgency))E.push(['urgency','Fire / emergency reports must be High or Emergency urgency.']);
+    if(d.type==='Injury'&&d.urgency==='Low')E.push(['urgency','Injury reports cannot be Low urgency.']);
+    if(!E.length&&d.type!=='Fire / emergency'){
+      const dup=S.incidents.find(x=>x.status!=='Resolved'&&x.type===d.type&&sameLoc(x,d));
+      if(dup)E.push(['type',`An open ${d.type} report already exists for ${dup.loc} (${dup.id}). Add an update to it instead.`]);
+    }
+    return E;
+  }
+  function checkRepair(d,S){
+    const E=[],push=x=>x&&E.push(x);
+    push(chk.oneOf(d,'type',RTYPES,'issue type'));
+    push(chk.location(d));
+    push(chk.oneOf(d,'urgency',URG,'urgency'));
+    if(d.staff&&!STAFF.includes(d.staff))E.push(['staff','Choose a staff member from the list.']);
+    push(chk.details(d));
+    if(!E.length){
+      const dup=S.repairs.find(x=>x.status!=='Completed'&&x.type===d.type&&sameLoc(x,d));
+      if(dup)E.push(['type',`An open ${d.type} repair already exists for ${dup.loc} (${dup.id}).`]);
+    }
+    return E;
+  }
   function header(title,action='',href='#new') {return `<div class="top"><h1>${esc(title)}</h1>${action?`<a class="btn btn-dark" href="${href}">+ ${esc(action)}</a>`:''}</div>`;}
   function stats(rows,clickable=false) { return `<div class="sums">${rows.map(([label,n])=>`<${clickable?'button type="button"':'div'} class="sum" ${clickable?`data-filter="${esc(label)}"`:''}><span>${esc(label)}</span><b>${n}</b>${clickable?'<em>View ›</em>':''}</${clickable?'button':'div'}>`).join('')}</div>`; }
   const table = (heads,rows,empty='No records.') => `<div class="scroll"><table><thead><tr>${heads.map(x=>`<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${rows.join('')||`<tr><td colspan="${heads.length}">${esc(empty)}</td></tr>`}</tbody></table></div>`;
@@ -79,7 +176,7 @@
   };
   function listView(kind) {
     const c=CONFIG[kind];
-    $('view').innerHTML=header(c.title,c.action)+`<div id="summary"></div><section class="panel"><div class="tools"><input id="q" type="search" placeholder="Search ${esc(c.title)}" aria-label="Search" value="${esc(ui.query)}"><div id="chips"></div><select id="x"><option value="all">${kind==='found'?'Category':'Urgency'}: All</option>${(kind==='found'?CATS:URG).map(x=>`<option ${x===ui.category?'selected':''}>${esc(x)}</option>`).join('')}</select></div><h2>${kind==='found'?'Found items':kind==='incidents'?'Reports':'Requests'}</h2><div id="records"></div><div id="pager"></div></section><div id="detail"></div>`;
+    $('view').innerHTML=header(c.title,c.action)+`<div id="summary"></div><section class="panel"><div class="tools"><input id="q" type="search" maxlength="60" placeholder="Search ${esc(c.title)}" aria-label="Search" value="${esc(ui.query)}"><div id="chips"></div><select id="x"><option value="all">${kind==='found'?'Category':'Urgency'}: All</option>${(kind==='found'?CATS:URG).map(x=>`<option ${x===ui.category?'selected':''}>${esc(x)}</option>`).join('')}</select></div><h2>${kind==='found'?'Found items':kind==='incidents'?'Reports':'Requests'}</h2><div id="records"></div><div id="pager"></div></section><div id="detail"></div>`;
     const paint=()=>{
       const all=c.list().slice().sort((a,b)=>String(b.at||b.id).localeCompare(String(a.at||a.id)));
       $('summary').innerHTML=stats(c.statuses.filter(x=>x!=='All').map(x=>[x,all.filter(i=>c.filter(i,x)).length]).concat(kind==='incidents'?[]:[['All',all.length]]),true);
@@ -97,7 +194,7 @@
       const view=e.target.closest('[data-view],tr[data-key]');if(view){ui.selected=view.dataset.view||view.dataset.key;paint();$('detail').scrollIntoView({behavior:'smooth',block:'nearest'});return;}
       const action=e.target.closest('[data-act]');if(action){if(act(kind,action.dataset.act,ui.selected)!==false){paint();badge();}return;}
     };
-    $('view').oninput=e=>{if(e.target.id==='q'){ui.query=e.target.value;ui.page=1;paint();}};
+    $('view').oninput=e=>{if(e.target.id==='q'){ui.query=e.target.value;ui.page=1;paint();}if(e.target.id==='gc')e.target.value=e.target.value.replace(/\D/g,'').slice(0,11);};
     $('view').onchange=e=>{if(e.target.id==='x'){ui.category=e.target.value;ui.page=1;paint();}};
     paint();
   }
@@ -105,18 +202,46 @@
     const i=CONFIG[kind].list().find(x=>x.id===id);if(!i)return '';
     const log=(i.log||[]).slice().reverse().map(([t,s])=>`<li>${esc(when(t))}: ${esc(s)}</li>`).join('');
     const images=(i.images||[]).length?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">${i.images.map(src=>`<div class="photo sm" style="background-image:url('${src}')"></div>`).join('')}</div>`:'';
-    if(kind==='found') return `<section class="panel det"><div class="dethead"><div><h2>${esc(i.id)}: ${esc(i.desc)}</h2><p>${esc(i.cat)} | Stored: ${esc(i.storage)}</p></div>${recordStatus(i)}</div><div class="detgrid"><div style="display:flex;gap:18px;flex-wrap:wrap">${thumbBox(i)}<dl><dt>Found</dt><dd>${esc(i.where)}</dd><dt>Date found</dt><dd>${esc(FD.fmt(i.date))}, ${esc(i.time)}</dd><dt>Found by</dt><dd>${esc(i.by)}</dd><dt>Status</dt><dd>${esc(i.status)}</dd></dl></div><div><h4>Guest inquiries</h4>${(i.inq||[]).map(q=>`<p>${esc(q.name)} | ${esc(q.contact)} | ${esc(when(q.at))}</p>`).join('')||'<p>No inquiries.</p>'}<div class="field"><label for="gn">Guest name</label><input id="gn" maxlength="60"></div><div class="field"><label for="gc">Contact number</label><input id="gc" maxlength="20" inputmode="tel"></div><p class="msg-line" id="gm" role="alert"></p><div class="btnrow"><button type="button" class="btn btn-dark" data-act="inq">Log guest inquiry</button><a class="btn" href="#edit/${encodeURIComponent(i.id)}">Edit details</a><button type="button" class="btn" data-act="tag">Print tag</button>${i.status==='Registered'&&(i.inq||[]).length?'<button type="button" class="btn" data-act="claim">Mark claimed</button>':''}${i.status==='Claimed'?'<button type="button" class="btn" data-act="close">Close record</button>':''}</div></div></div></section>`;
+    if(kind==='found') return `<section class="panel det"><div class="dethead"><div><h2>${esc(i.id)}: ${esc(i.desc)}</h2><p>${esc(i.cat)} | Stored: ${esc(i.storage)}</p></div>${recordStatus(i)}</div><div class="detgrid"><div style="display:flex;gap:18px;flex-wrap:wrap">${thumbBox(i)}<dl><dt>Found</dt><dd>${esc(i.where)}</dd><dt>Date found</dt><dd>${esc(FD.fmt(i.date))}, ${esc(i.time)}</dd><dt>Found by</dt><dd>${esc(i.by)}</dd><dt>Status</dt><dd>${esc(i.status)}</dd></dl></div><div><h4>Guest inquiries</h4>${(i.inq||[]).map(q=>`<p>${esc(q.name)} | ${esc(q.contact)} | ${esc(when(q.at))}</p>`).join('')||'<p>No inquiries.</p>'}<div class="field"><label for="gn">Guest name</label><input id="gn" maxlength="60"></div><div class="field"><label for="gc">Contact number</label><input id="gc" inputmode="numeric" autocomplete="tel" placeholder="09XXXXXXXXX"></div><p class="msg-line" id="gm" role="alert"></p><div class="btnrow"><button type="button" class="btn btn-dark" data-act="inq">Log guest inquiry</button><a class="btn" href="#edit/${encodeURIComponent(i.id)}">Edit details</a><button type="button" class="btn" data-act="tag">Print tag</button>${i.status==='Registered'&&(i.inq||[]).length?'<button type="button" class="btn" data-act="claim">Mark claimed</button>':''}${i.status==='Claimed'?'<button type="button" class="btn" data-act="close">Close record</button>':''}</div></div></div></section>`;
     return `<section class="panel det"><div class="dethead"><div><h2>${esc(i.id)}: ${esc(i.loc)}</h2><p>${esc(i.type)} | ${esc(when(i.at))}</p></div><div>${urgency(i)} ${recordStatus(i)}</div></div><p>${esc(i.details)}</p>${images}${log?`<h4>Updates</h4><ul class="hist">${log}</ul>`:''}<div class="btnrow"><button type="button" class="btn" data-act="upd">Add update</button>${i.status!==(kind==='repairs'?'Completed':'Resolved')?`<button type="button" class="btn" data-act="adv">${kind==='repairs'?(i.status==='Pending'?'Start repair':'Mark completed'):'Advance status'}</button>`:''}</div></section>`;
   }
   function act(kind,action,id) {
     const i=CONFIG[kind].list().find(x=>x.id===id);if(!i)return false;
+    const snap=JSON.stringify(get());let rel=null;
     if(action==='tag'){printTag(i);return false;}
-    if(action==='inq') {const name=$('gn').value.trim(),contact=$('gc').value.trim();if(!name||!/^[+\d][\d\s-]{6,19}$/.test(contact)){$('gm').textContent='Enter the guest name and a valid contact number.';return false;} (i.inq||=[]).push({name,contact,at:iso()});toast('Guest inquiry logged.');}
-    if(action==='claim'&&i.status==='Registered'&&(i.inq||[]).length)i.status='Claimed';
-    if(action==='close'&&i.status==='Claimed')i.status='Closed';
-    if(action==='upd'){const m=prompt('Add an update:');if(!m?.trim())return false;(i.log||=[]).push([iso(),m.trim()]);}
-    if(action==='adv') {i.status=kind==='repairs'?(i.status==='Pending'?'In Progress':'Completed'):(i.status==='Reported'?'In Progress':'Resolved');(i.log||=[]).push([iso(),i.status]);if(kind==='incidents'&&i.status==='Resolved'&&i.oos)release(i.room,i.id);}
-    put();return true;
+    const terminal=kind==='repairs'?'Completed':kind==='incidents'?'Resolved':null;
+    if((action==='upd'||action==='adv')&&i.status===terminal){toast(`${i.id} is already ${i.status.toLowerCase()}.`);return false;}
+    if(action==='inq'){
+      const gn=$('gn'),gc=$('gc'),gm=$('gm'),name=V.clean(gn.value),contact=V.clean(gc.value);
+      [gn,gc].forEach(x=>x.removeAttribute('aria-invalid'));
+      const bad=(el,msg)=>{el.setAttribute('aria-invalid','true');gm.textContent=msg;el.focus();return false;};
+      if(i.status!=='Registered')return bad(gn,'Inquiries can only be logged while the item is awaiting claim.');
+      if(!name)return bad(gn,'Enter the guest name.');
+      if(name.length<2||name.length>60||!V.name.test(name))return bad(gn,"Guest name must be 2-60 letters (spaces, . ' - allowed).");
+      if(!contact)return bad(gc,'Enter a contact number.');
+      if(!V.phone(contact))return bad(gc,'Contact number must be exactly 11 digits and start with 09 (e.g. 09171234567).');
+      if((i.inq||[]).some(q=>q.name.toLowerCase()===name.toLowerCase()&&V.digits(q.contact)===V.digits(contact)))return bad(gn,'This guest inquiry is already logged.');
+      gm.textContent='';(i.inq||=[]).push({name,contact,at:iso()});toast('Guest inquiry logged.');
+    }
+    if(action==='claim'){
+      if(i.status!=='Registered'||!(i.inq||[]).length){toast('Log a guest inquiry before marking this item as claimed.');return false;}
+      if(!confirm(`Confirm the claimant's identity was verified for ${i.id}?`))return false;
+      i.status='Claimed';
+    }
+    if(action==='close'){
+      if(i.status!=='Claimed'){toast('Only claimed items can be closed.');return false;}
+      i.status='Closed';
+    }
+    if(action==='upd'){
+      const m=V.clean(prompt('Add an update:'));
+      if(!m)return false;
+      if(m.length<3||m.length>200||!V.text.test(m)){toast('An update must be 3-200 characters and include words.');return false;}
+      (i.log||=[]).push([iso(),m]);
+    }
+    if(action==='adv') {i.status=kind==='repairs'?(i.status==='Pending'?'In Progress':'Completed'):(i.status==='Reported'?'In Progress':'Resolved');(i.log||=[]).push([iso(),i.status]);if(kind==='incidents'&&i.status==='Resolved'&&i.oos)rel=[i.room,i.id];}
+    if(!put()){restoreState(snap);return false;}
+    if(rel)release(...rel);
+    return true;
   }
   function printTag(i) {
     // Print from a hidden same-origin iframe, without opening another window.
@@ -262,6 +387,10 @@
   function imageThumb(file) {return new Promise(resolve=>{const img=new Image(),url=URL.createObjectURL(file);img.onload=()=>{const scale=Math.min(1,240/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);resolve(c.toDataURL('image/jpeg',0.7));};img.onerror=()=>{URL.revokeObjectURL(url);resolve(null);};img.src=url;});}
   function foundForm(arg,mode) {
     const S=get(),edit=mode==='edit'?S.found.find(i=>i.id===decodeURIComponent(arg||'')):null;
+    if(mode==='edit'&&(!edit||edit.status==='Closed')){
+      $('view').innerHTML=header('Edit Found Item')+`<section class="panel"><h2>${edit?'Record is closed':'Record not found'}</h2><p>${edit?esc(edit.id)+' is closed and can no longer be edited.':'That item no longer exists.'}</p><a class="btn" href="#">Back to list</a></section>`;
+      return;
+    }
     const id=edit?.id||'LF-'+pad(S.n.LF+1,4);let photo=edit?.photo||null;
     const roomMatch=/^Room (\d+)$/.exec(edit?.where||'');const where=edit?(roomMatch?'Room':'Hotel area'):'Room';
     $('view').innerHTML=header(edit?'Edit Found Item':'Register Found Item')+`<form id="f" class="two-col"><section class="panel"><h2>Item details</h2>${field('Photo',`<div id="ph"></div><div class="btnrow"><button type="button" class="btn" id="upB">Upload photo</button><button type="button" class="btn" id="camB">Take photo</button></div><input id="up" type="file" accept="image/jpeg,image/png" hidden><input id="cam" type="file" accept="image/*" capture="environment" hidden>`)}<div class="field"><label for="desc">Item description</label><input id="desc" name="desc" maxlength="80" required value="${esc(edit?.desc||'')}"></div>${field('Category',opts('cat',CATS,edit?.cat||CATS[0]))}${locationFields(where,roomMatch?.[1]||'',where==='Hotel area'?edit.where:'')}<div class="grid2"><div class="field"><label for="date">Date found</label><input id="date" name="date" type="date" max="${FD.today()}" value="${edit?.date||FD.today()}" required></div><div class="field"><label for="time">Time found</label><input id="time" name="time" type="time" required></div></div><div class="grid2"><div class="field"><label for="by">Found by</label>${select('by',STAFF,edit?.by||STAFF[0],'')}</div><div class="field"><label for="storage">Storage location</label>${select('storage',STORE,edit?.storage||STORE[0],'')}</div></div></section><section class="panel"><h2>Record preview</h2><div id="sum"></div><p id="msg" class="msg-line" role="alert"></p><div class="stack"><button type="submit" class="btn btn-dark" data-go="save">Save item</button>${edit?'':'<button type="submit" class="btn" data-go="more">Save and add another</button>'}<a class="btn" href="#">Cancel</a></div></section></form>`;
@@ -275,9 +404,31 @@
       $('msg').textContent = 'Photo captured successfully.';
     }, () => $('cam').click());
 
-    const pick=async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;if(!['image/jpeg','image/png'].includes(file.type)&&!file.type.startsWith('image/')){$('msg').textContent='Use a JPG or PNG photo up to 5 MB.';return;}if(file.size>5*1024*1024){$('msg').textContent='Use a JPG or PNG photo up to 5 MB.';return;}const t=await imageThumb(file);if(!t){$('msg').textContent='Could not read that photo. Try another one.';return;}photo=t;$('msg').textContent='';paint();};$('up').onchange=$('cam').onchange=pick;
+    const pick=async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;const pe=photoError(file);if(pe){$('msg').textContent=pe;return;}const t=await imageThumb(file);if(!t){$('msg').textContent='Could not read that photo. Try another one.';return;}photo=t;$('msg').textContent='';paint();};$('up').onchange=$('cam').onchange=pick;
     let more=false;f.addEventListener('click',e=>{if(e.target.dataset.go)more=e.target.dataset.go==='more';});
-    f.onsubmit=e=>{e.preventDefault();const d=formData(f),tm=new Date('2000-01-01T'+d.time);const rec={desc:d.desc.trim(),cat:d.cat,where:locationOf(d),date:d.date,time:clock(tm),by:d.by,storage:d.storage,photo};if(edit)Object.assign(edit,rec);else{S.n.LF++;S.found.push({id,...rec,status:'Registered',inq:[]});}put();toast(`${id} ${edit?'updated':'saved'}.`);ui.selected=id;if(more){location.hash='#';location.hash='#new';route();}else{location.hash='';route();}};
+    const check=d=>{
+      const E=[],desc=V.clean(d.desc),now=pad(new Date().getHours())+':'+pad(new Date().getMinutes());
+      if(!desc)E.push(['desc','Item description is required.']);
+      else if(desc.length<3)E.push(['desc','Description must be at least 3 characters.']);
+      else if(desc.length>80)E.push(['desc','Description must be 80 characters or fewer.']);
+      else if(!V.text.test(desc))E.push(['desc','Description must include letters or numbers.']);
+      if(!CATS.includes(d.cat))E.push(['cat','Choose a category.']);
+      const loc=chk.location(d);if(loc)E.push(loc);
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(d.date||'')||isNaN(new Date(d.date+'T00:00')))E.push(['date','Enter a valid date found.']);
+      else if(d.date>FD.today())E.push(['date','Date found cannot be in the future.']);
+      else if(d.date<FD.addDays(FD.today(),-365))E.push(['date','Date found cannot be more than 1 year ago.']);
+      if(!d.time)E.push(['time','Time found is required.']);
+      else if(d.date===FD.today()&&d.time>now)E.push(['time','Time found cannot be in the future.']);
+      if(!STAFF.includes(d.by))E.push(['by','Choose who found the item.']);
+      if(!STORE.includes(d.storage))E.push(['storage','Choose a storage location.']);
+      if(desc&&!loc){
+        const w=locationOf(d).toLowerCase(),dup=S.found.find(x=>x.id!==id&&x.status!=='Closed'&&x.desc.toLowerCase()===desc.toLowerCase()&&x.where.toLowerCase()===w&&x.date===d.date);
+        if(dup)E.push(['desc',`This looks like a duplicate of ${dup.id} (same item, place and date).`]);
+      }
+      return E;
+    };
+    f.noValidate=true;
+    f.onsubmit=e=>{e.preventDefault();const d=formData(f);if(!showErrors(f,check(d)))return;const tm=new Date('2000-01-01T'+d.time);const rec={desc:V.clean(d.desc),cat:d.cat,where:locationOf(d),date:d.date,time:clock(tm),by:d.by,storage:d.storage,photo};if(!commit(()=>{if(edit)Object.assign(S.found.find(x=>x.id===id),rec);else{S.n.LF++;S.found.push({id,...rec,status:'Registered',inq:[]});}})){$('msg').textContent=SAVE_FAIL;return;}toast(`${id} ${edit?'updated':'saved'}.`);ui.selected=id;if(more){location.hash='#';location.hash='#new';route();}else{location.hash='';route();}};
     $('view').onclick=$('view').oninput=$('view').onchange=null;syncLoc();paint();
   }
   function incidentForm() {
@@ -285,11 +436,13 @@
     const images = [];
     $('view').innerHTML=header('Report Incident')+`<form id="f" class="two-col"><section class="panel"><h2>Incident details</h2>${field('Type',opts('type',['Hazard','Damage','Injury','Fire / emergency','Guest complaint','Other'],'Hazard'))}${locationFields()}<div class="field"><label for="guest">Guest (optional)</label><input id="guest" name="guest" maxlength="60"></div>${field('Urgency',opts('urgency',URG,'Normal'))}<div class="field"><label for="details">Details</label><textarea id="details" name="details" maxlength="400" required placeholder="What happened?"></textarea></div>${field('Photos (optional)',`<div class="btnrow"><button type="button" class="btn" id="upB">Upload photo</button><button type="button" class="btn" id="camB">Take photo</button><span id="pc">0 added</span></div><input id="up" type="file" accept="image/jpeg,image/png" multiple hidden><input id="cam" type="file" accept="image/*" capture="environment" hidden>`)}</section><section class="panel"><h2>Report summary</h2><div id="sum"></div><p id="msg" class="msg-line" role="alert"></p><div class="stack"><button class="btn btn-dark" type="submit" id="sub">Submit report</button><button class="btn" type="button" id="draft">Save draft</button><a class="btn" href="#">Cancel</a></div></section></form><dialog id="dlg"><h2>Submit this incident?</h2><p id="dp"></p><div class="btnrow"><button type="button" class="btn" id="no">No, go back</button><button type="button" class="btn btn-dark" id="yes">Yes, submit report</button></div></dialog>`;
     const f=$('f');if(S.draft.incident){for(const [k,v] of Object.entries(S.draft.incident)){const el=f.elements.namedItem(k);if(el){if(el instanceof RadioNodeList)el.value=v;else el.value=v;}}toast('Draft restored.');}
-    const sync=bindLocation(f),summary=()=>{const d=formData(f),oos=d.where==='Room'&&d.room&&['High','Emergency'].includes(d.urgency);$('sub').textContent=oos?'Submit and set Out of Service':'Submit report';$('sum').innerHTML=`<dl><dt>Location</dt><dd>${esc(locationOf(d))}</dd><dt>Type</dt><dd>${esc(d.type)}</dd><dt>Urgency</dt><dd>${esc(d.urgency)}</dd><dt>Reported by</dt><dd>Ana R.</dd><dt>Photos</dt><dd>${images.length} added</dd></dl>${oos?'<div class="oosbar">Room may be set Out of Service</div>':''}`;};f.addEventListener('input',summary);f.addEventListener('change',summary);
+    const impact=d=>{if(d.where!=='Room'||!d.room||!['High','Emergency'].includes(d.urgency))return null;const r=roomInfo(d.room);if(!r)return null;if(r.status==='occupied')return{oos:false,warn:`Room ${r.no} is occupied, so it cannot be set Out of Service. Transfer the guest first.`};if(r.status==='out-of-service')return{oos:false,warn:`Room ${r.no} is already Out of Service.`};if(r.status==='reserved')return{oos:true,warn:`Room ${r.no} is reserved. Setting it Out of Service may affect an incoming guest.`};return{oos:true,warn:`Room ${r.no} will be set Out of Service.`};};
+    const sync=bindLocation(f),summary=()=>{const d=formData(f),im=impact(d),oos=!!im?.oos;$('sub').textContent=oos?'Submit and set Out of Service':'Submit report';$('sum').innerHTML=`<dl><dt>Location</dt><dd>${esc(locationOf(d))}</dd><dt>Type</dt><dd>${esc(d.type)}</dd><dt>Urgency</dt><dd>${esc(d.urgency)}</dd><dt>Reported by</dt><dd>Ana R.</dd><dt>Photos</dt><dd>${images.length} added</dd></dl>${im?`<div class="oosbar">${esc(im.warn)}</div>`:''}`;};f.addEventListener('input',summary);f.addEventListener('change',summary);
 
     const countPhotos = () => { $('pc').textContent = images.length + ' added'; summary(); };
     $('upB').onclick = () => $('up').click();
     $('camB').onclick = () => openCamera(p => {
+      if(images.length>=MAX_PHOTOS){$('msg').textContent=`You can add up to ${MAX_PHOTOS} photos.`;return;}
       images.push(p);
       countPhotos();
       $('msg').textContent = 'Photo captured successfully.';
@@ -297,28 +450,48 @@
     $('up').onchange = $('cam').onchange = async e => {
       const files = [...e.target.files];
       e.target.value = '';
+      const problems = [];
       for (const file of files) {
-        if (!file.type.startsWith('image/')) continue;
-        if (file.size > 5*1024*1024) { $('msg').textContent = 'Photos must be 5 MB or smaller.'; continue; }
+        if (images.length >= MAX_PHOTOS) { problems.push(`You can add up to ${MAX_PHOTOS} photos.`); break; }
+        const pe = photoError(file);
+        if (pe) { problems.push(pe); continue; }
         const t = await imageThumb(file);
-        if (t) images.push(t);
+        if (t) images.push(t); else problems.push(`Could not read ${file.name}.`);
       }
       countPhotos();
+      $('msg').textContent = problems.join(' ');
     };
 
-    $('draft').onclick=()=>{S.draft.incident=formData(f);put();toast('Draft saved.');};
-    f.onsubmit=e=>{e.preventDefault();const d=formData(f);$('dp').textContent=`${d.type} | ${locationOf(d)} (${d.urgency})`;$('dlg').showModal();};$('no').onclick=()=>$('dlg').close();
-    $('yes').onclick=()=>{const d=formData(f),no=d.where==='Room'?Number(d.room):null;let oos=Boolean(no&&['High','Emergency'].includes(d.urgency));if(oos){const r=roomInfo(no);if(!r||r.status==='occupied'){oos=false;toast('Occupied room cannot be set Out of Service. Transfer guest first.');}else FD.setRoomStatus(no,'out-of-service');}const id='INC-'+pad(++S.n.INC);S.incidents.push({id,loc:locationOf(d),room:no,type:d.type,urgency:d.urgency,status:'Reported',details:d.details.trim()+(d.guest.trim()?` (Guest: ${d.guest.trim()})`:''),oos,at:iso(),by:'Ana R.',photos:images.length,images,log:[]});delete S.draft.incident;put();$('dlg').close();toast(`${id} reported.`);ui.selected=id;location.hash='';route();};
+    $('draft').onclick=()=>{const d=formData(f);if(!V.clean(d.details)&&!(d.where==='Room'?d.room:V.clean(d.area))){$('msg').textContent='Add a location or some details before saving a draft.';return;}$('msg').textContent='';if(commit(()=>{S.draft.incident=d;}))toast('Draft saved.');else $('msg').textContent=SAVE_FAIL;};
+    f.noValidate=true;f.onsubmit=e=>{e.preventDefault();const d=formData(f);if(!showErrors(f,checkIncident(d,S)))return;$('dp').textContent=`${d.type} | ${locationOf(d)} (${d.urgency})`+(impact(d)?' - '+impact(d).warn:'');$('dlg').showModal();};$('no').onclick=()=>$('dlg').close();
+    $('yes').onclick=()=>{const d=formData(f),no=d.where==='Room'?Number(d.room):null;let oos=Boolean(no&&['High','Emergency'].includes(d.urgency));if(oos){const r=roomInfo(no);if(!r||['occupied','out-of-service'].includes(r.status)){oos=false;toast(r?.status==='out-of-service'?'Room is already Out of Service.':'Occupied room cannot be set Out of Service. Transfer guest first.');}}const id='INC-'+pad(S.n.INC+1),rec={id,loc:locationOf(d),room:no,type:d.type,urgency:d.urgency,status:'Reported',details:d.details.trim()+(d.guest.trim()?` (Guest: ${d.guest.trim()})`:''),oos,at:iso(),by:'Ana R.',photos:images.length,images,log:[]};if(!commit(()=>{S.n.INC++;S.incidents.push(rec);delete S.draft.incident;})){$('dlg').close();$('msg').textContent=SAVE_FAIL;return;}if(oos)FD.setRoomStatus(no,'out-of-service');$('dlg').close();toast(`${id} reported.`);ui.selected=id;location.hash='';route();};
     $('view').onclick=$('view').oninput=$('view').onchange=null;sync();summary();
   }
   function repairForm() {
     const S=get();$('view').innerHTML=header('New Repair Request')+`<form id="f"><section class="panel"><h2>Repair details</h2>${field('Issue type',opts('type',RTYPES,'Plumbing'))}${locationFields()}<div class="field"><label for="staff">Assign to (optional)</label>${select('staff',STAFF,'','Not assigned')}</div>${field('Urgency',opts('urgency',URG,'Normal'))}<div class="field"><label for="details">Details</label><textarea id="details" name="details" maxlength="400" required></textarea></div><p id="msg" class="msg-line"></p><div class="stack"><button class="btn btn-dark" type="submit">Submit request</button><a class="btn" href="#">Cancel</a></div></section></form>`;
-    const f=$('f');bindLocation(f);f.onsubmit=e=>{e.preventDefault();const d=formData(f),room=d.where==='Room'?Number(d.room):null,id='REP-'+pad(++S.n.REP);S.repairs.push({id,loc:locationOf(d),room,type:d.type,urgency:d.urgency,status:'Pending',details:d.details.trim(),at:iso(),by:'Ana R.',staff:d.staff||'',log:[]});put();toast(`${id} submitted.`);ui.selected=id;location.hash='';route();};
+    const f=$('f');bindLocation(f);f.noValidate=true;f.onsubmit=e=>{e.preventDefault();const d=formData(f);if(!showErrors(f,checkRepair(d,S)))return;const room=d.where==='Room'?Number(d.room):null,id='REP-'+pad(S.n.REP+1),rec={id,loc:locationOf(d),room,type:d.type,urgency:d.urgency,status:'Pending',details:d.details.trim(),at:iso(),by:'Ana R.',staff:d.staff||'',log:[]};if(!commit(()=>{S.n.REP++;S.repairs.push(rec);})){$('msg').textContent=SAVE_FAIL;return;}toast(`${id} submitted.`);ui.selected=id;location.hash='';route();};
   }
   function housekeepingView() {
     const all=rooms().slice().sort((a,b)=>a.no-b.no);
     $('view').innerHTML=header('Housekeeping | Room Cleaning')+stats([['Needs cleaning',all.filter(r=>r.status==='cleaning').length],['Ready rooms',all.filter(r=>r.status==='available').length],['Occupied',all.filter(r=>r.status==='occupied').length]])+`<section class="panel"><h2>Room status</h2>${table(['Room','Floor','Room type','Status','Action'],all.map(r=>`<tr><td>${r.no}</td><td>${r.floor}</td><td>${esc(r.type)}</td><td>${statusPill(r.status)}</td><td>${r.status==='cleaning'?`<button class="btn sm" data-ready="${r.no}">Mark ready</button>`:r.status==='available'?`<button class="btn sm" data-clean="${r.no}">Mark cleaning</button>`:'-'}</td></tr>`))}</section>`;
-    $('view').onclick=e=>{const b=e.target.closest('[data-ready],[data-clean]');if(!b)return;const no=Number(b.dataset.ready||b.dataset.clean),r=roomInfo(no);if(b.dataset.ready&&r.status==='cleaning')FD.setRoomStatus(no,'available');else if(b.dataset.clean&&r.status==='available')FD.setRoomStatus(no,'cleaning');else return;toast(`Room ${no} updated.`);housekeepingView();};
+    $('view').onclick=e=>{
+      const b=e.target.closest('[data-ready],[data-clean]');if(!b)return;
+      const no=Number(b.dataset.ready||b.dataset.clean),r=roomInfo(no);
+      if(!r){toast(`Room ${no} was not found.`);return;}
+      const label=({available:'Available',reserved:'Reserved',occupied:'Occupied',cleaning:'Cleaning','out-of-service':'Out of Service'})[r.status]||r.status;
+      if(b.dataset.ready){
+        if(r.status!=='cleaning'){toast(`Room ${no} is ${label}. Only rooms that need cleaning can be marked ready.`);housekeepingView();return;}
+        const rep=get().repairs.find(x=>x.room===no&&x.status!=='Completed'&&['Emergency','High'].includes(x.urgency));
+        if(rep){toast(`Room ${no} has an open ${rep.urgency.toLowerCase()}-urgency repair (${rep.id}). Complete it before marking the room ready.`);return;}
+        const inc=get().incidents.find(x=>x.room===no&&x.oos&&x.status!=='Resolved');
+        if(inc){toast(`Room ${no} has an unresolved incident (${inc.id}). Resolve it first.`);return;}
+        FD.setRoomStatus(no,'available');
+      } else {
+        if(r.status!=='available'){toast(`Room ${no} is ${label}. Only available rooms can be marked for cleaning.`);housekeepingView();return;}
+        FD.setRoomStatus(no,'cleaning');
+      }
+      toast(`Room ${no} updated.`);housekeepingView();
+    };
   }
   function housekeepingDashboard() {
     const all=rooms(),n=s=>all.filter(r=>r.status===s).length,open=get().repairs.filter(r=>r.status!=='Completed'),dirty=all.filter(r=>r.status==='cleaning');
