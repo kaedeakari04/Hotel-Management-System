@@ -97,6 +97,15 @@ The following UI/UX and form validation improvements were proposed by QA for upc
   - **ID Image Placeholders:** Provide two dedicated upload/capture slots for the **Front of ID** (primary) and **Back of ID** (optional).
  
  ---
+ ## Guest Registration & API Readiness
+
+ The New Guest Registration page now includes optional name prefixes/suffixes, reference-backed nationality/country/calling-code lists, adult-age and contact validation, cascading address fields with manual fallback, the expanded ID-type list, a single ID-number rule, and separate front-required/back-optional ID image controls.
+
+ The form converts its calendar display (`MM / DD / YYYY`) to ISO `YYYY-MM-DD` for stored/API data while Reservation continues to read both the old and ISO date formats. In demo mode, the existing `guests` localStorage key stores metadata only; ID images remain in memory. In API mode, authenticated guest creation stores images in the private Supabase bucket.
+
+ Set `HMS_API_ENABLED = true` in `Receptionist/hms-config.js` to use the Express/Supabase API for guest registration, reservations, payments, check-in/out, transfers, and services; leave it `false` for the local demo. The Supabase migration has not been applied to a live project. API-mode extensions and late-fee checkout are intentionally blocked until their paid workflows are implemented. See [`Receptionist/API-INTEGRATION.md`](Receptionist/API-INTEGRATION.md) for setup, Postman, PayMongo test mode, and validation details.
+
+ ---
  **Notes from the Proj Lead**
  
  Judeah Jamsy N. Maldecir covered our UI design along with its detailed system flow, while Christian Jay Mangcao covered the database part for the three modules, which will be utilized on the next phase of this project.

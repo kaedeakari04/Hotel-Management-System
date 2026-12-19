@@ -1,3 +1,10 @@
+if (window.HMSApi?.enabled()) {
+  window.HMSRemote.dispatch().catch((error) => {
+    console.error(error);
+    const message = document.getElementById("formMsg");
+    if (message) message.textContent = error.message || "Unable to load check-in data.";
+  });
+} else {
 /* checkin.js - Check-in page. Needs frontdesk-data.js loaded first. */
 (function () {
   "use strict";
@@ -91,7 +98,7 @@
       msg.textContent = problem.text + " ";
       if (problem.code === "unpaid") {
         const a = document.createElement("a");
-        a.href = `payment.html?ref=${encodeURIComponent(current.id)}`;
+        a.href = `payment.html?${new URLSearchParams({ ref: current.id, source: "frontdesk" })}`;
         a.textContent = "Go to payment";
         msg.appendChild(a);
       }
@@ -161,3 +168,4 @@
     renderResult("");
   }
 })();
+}
