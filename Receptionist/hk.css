@@ -132,3 +132,8 @@
 /* Wider search box (placeholder was cut off) and smaller "No photo" text in table thumbnails */
 .tools input[type=search] { min-width: 340px; }
 .photo.sm { font-size: 10px; text-align: center; }
+
+/* Validation */
+.err { margin: 6px 0 0; font-size: 14px; font-weight: 700; color: #a12318; }
+.hk .field input[aria-invalid="true"], .hk .field select[aria-invalid="true"], .hk .field textarea[aria-invalid="true"], #gn[aria-invalid="true"], #gc[aria-invalid="true"] { border-color: #a12318; }
+.opt input[aria-invalid="true"] + span { border-color: #a12318; }
