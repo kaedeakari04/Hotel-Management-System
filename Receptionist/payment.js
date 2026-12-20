@@ -1,5 +1,9 @@
+if (!window.HMSApi?.enabled()) {
 // Amenities and Payment pages. Uses helpers from script.js and reservation.js.
 // Demo data is kept in localStorage; replace with the database later.
+const demo = window.OakhavenReservationDemo;
+if (!demo) throw new Error('Reservation demo data is unavailable. Load reservation.js before payment.js.');
+const { bookings, guests, TYPES, PLANS, EXTRA_GUEST_FEE, esc, money, round, parseDate, nightsOf, today } = demo;
 const SERVICES = [
   { id: 'spa', name: 'Spa Massage', info: 'Wellness | 9AM - 9PM', price: 1200, img: '../img/spa.jpg' },
   { id: 'bed', name: 'Extra Bed', info: 'Room | 9AM - 9PM', price: 800, img: '../img/bed.jpg' },
@@ -10,15 +14,57 @@ const SERVICES = [
 ];
 const MAX_QTY = 20;
 
-const ref = new URLSearchParams(location.search).get('ref');
-const booking = bookings().find((b) => b.ref === ref);
+const query = new URLSearchParams(location.search);
+const ref = query.get('ref');
+const isFrontDeskPayment = query.get('source') === 'frontdesk';
+const storedBooking = isFrontDeskPayment ? null : bookings().find((b) => b.ref === ref);
+const frontDeskReservation = isFrontDeskPayment && ref
+  ? window.FrontDesk?.getReservation(ref)
+  : null;
+const frontDeskBooking = (reservation) => {
+  const type = {
+    'Executive Club': 'exec',
+    '1-BR Suite': 'one',
+    '2-BR Suite': 'two',
+  }[reservation.type];
+  const charge = reservation.charges?.find((item) => item.kind === 'booking');
+  if (!type || !charge) throw new Error(`Reservation ${reservation.id} is missing payment details.`);
+  const displayDate = (value) => {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (!match) throw new Error(`Reservation ${reservation.id} has an invalid stay date.`);
+    return `${match[2]} / ${match[3]} / ${match[1]}`;
+  };
+  return {
+    ref: reservation.id,
+    guest: reservation.guest,
+    guestId: reservation.guestId,
+    type,
+    room: reservation.room,
+    in: displayDate(reservation.arrive),
+    out: displayDate(reservation.depart),
+    adults: 1,
+    under6: 0,
+    age6up: 0,
+    extra: 0,
+    plan: 'Dream Vacation',
+    roomTotal: charge.amount,
+    total: charge.amount,
+    status: reservation.paid ? 'Paid' : 'Pending',
+    services: {},
+    method: charge.method,
+    receipt: charge.receipt,
+  };
+};
+const booking = storedBooking || (frontDeskReservation ? frontDeskBooking(frontDeskReservation) : null);
 const peso = (n) => (n < 0 ? '-₱' : '₱') + money(Math.abs(n));
 const row = (label, value, cls = '') => `<div class="line ${cls}"><span>${label}</span><span>${value}</span></div>`;
 const chosen = () => SERVICES.filter((s) => booking.services?.[s.id]).map((s) => ({ ...s, qty: booking.services[s.id], amount: s.price * booking.services[s.id] }));
 const roomTotal = () => booking.roomTotal ?? booking.total;
 const update = (changes) => {
   Object.assign(booking, changes);
-  localStorage.setItem('bookings', JSON.stringify(bookings().map((b) => (b.ref === booking.ref ? booking : b))));
+  if (!frontDeskReservation) {
+    localStorage.setItem('bookings', JSON.stringify(bookings().map((b) => (b.ref === booking.ref ? booking : b))));
+  }
 };
 
 // ----- Amenities & Services -----
@@ -57,7 +103,16 @@ if ($('picked')) {
 if ($('pay')) {
   if (!booking) {
     $('unpaid').hidden = false;
-    $('unpaidList').innerHTML = bookings().filter((b) => b.status === 'Pending').map((b) => `<a class="line" href="payment.html?ref=${encodeURIComponent(b.ref)}"><span>${esc(b.ref)} | ${esc(b.guest)} | Room ${b.room}</span><span>${peso(b.total)}</span></a>`).join('') || '<p>No unpaid reservations.</p>';
+    const frontDeskBookings = (window.FrontDesk?.unpaidReservations() || []).map(frontDeskBooking);
+    const unpaid = new Map(frontDeskBookings.map((item) => [item.ref, { ...item, paymentSource: 'frontdesk' }]));
+    bookings().filter((item) => item.status === 'Pending').forEach((item) => {
+      if (!unpaid.has(item.ref)) unpaid.set(item.ref, item);
+    });
+    $('unpaidList').innerHTML = [...unpaid.values()].map((b) => {
+      const params = new URLSearchParams({ ref: b.ref });
+      if (b.paymentSource === 'frontdesk') params.set('source', 'frontdesk');
+      return `<a class="line" href="payment.html?${params}"><span>${esc(b.ref)} | ${esc(b.guest)} | Room ${esc(b.room)}</span><span>${peso(b.total)}</span></a>`;
+    }).join('') || '<p>No unpaid reservations.</p>';
   } else {
     $('pay').hidden = false;
     let method = 'Cash', clock;
@@ -100,6 +155,20 @@ if ($('pay')) {
     };
 
     const pay = () => {
+      if (frontDeskReservation) {
+        const result = window.FrontDesk.payReservation(booking.ref, method);
+        if (!result.ok) return toast(result.error);
+        update({
+          status: 'Paid',
+          method,
+          scId: $('scId').value.trim(),
+          receipt: result.receipt,
+          paidAt: new Date().toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }),
+        });
+        receipt();
+        toast('Payment recorded.');
+        return;
+      }
       const number = 231 + bookings().filter((b) => b.receipt).length;
       update({ status: 'Paid', method, scId: $('scId').value.trim(), receipt: 'R-' + String(number).padStart(6, '0'), paidAt: new Date().toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }) });
       receipt();
@@ -140,9 +209,16 @@ if ($('pay')) {
     document.querySelectorAll('[data-print]').forEach((b) => b.addEventListener('click', () => window.print()));
     $('checkin').addEventListener('click', () => {
       if (+parseDate(booking.in) !== +today) return toast(`Check-in is on ${booking.in}.`);
+      if (frontDeskReservation) {
+        const result = window.FrontDesk.checkIn(booking.ref);
+        if (!result.ok) return toast(result.error);
+        location.href = 'reservation-dashboard.html';
+        return;
+      }
       update({ status: 'Checked-in' });
       location.href = 'reservation-dashboard.html';
     });
     receipt();
   }
+}
 }

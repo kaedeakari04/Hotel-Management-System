@@ -1,3 +1,9 @@
+if (window.HMSApi?.enabled()) {
+  window.HMSRemote.dispatch().catch((error) => {
+    console.error(error);
+    window.toast(error.message || "Unable to load reservation data.");
+  });
+} else {
 // Room Reservation module. Uses $ and toast() from script.js.
 // Sample data: rates, extra-guest fee and room numbers. Change them here (move to a database later).
 const EXTRA_GUEST_FEE = 0; // per extra guest per night; TBA
@@ -22,7 +28,19 @@ const money = (n) => n.toLocaleString('en-PH', { minimumFractionDigits: 2, maxim
 const round = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 // Dates use the datepicker format: MM / DD / YYYY
-const parseDate = (s) => { const [m, d, y] = String(s).split('/').map(Number); return y ? new Date(y, m - 1, d) : null; };
+const parseDate = (s) => {
+  const value = String(s ?? '').trim();
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  const legacy = /^(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4})$/.exec(value);
+  const year = iso ? Number(iso[1]) : legacy ? Number(legacy[3]) : 0;
+  const month = iso ? Number(iso[2]) : legacy ? Number(legacy[1]) : 0;
+  const day = iso ? Number(iso[3]) : legacy ? Number(legacy[2]) : 0;
+  if (!year || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day
+    ? date
+    : null;
+};
 const fmtDate = (d) => [d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).concat(d.getFullYear()).join(' / ');
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const today = addDays(new Date(), 0);
@@ -34,6 +52,20 @@ const dateError = (a, b) => {
   if (n < 1 || n > 30) return 'A stay must be 1 to 30 nights.';
   return a > addDays(today, 365) ? 'Bookings are accepted up to 12 months ahead.' : '';
 };
+
+window.OakhavenReservationDemo = Object.freeze({
+  bookings,
+  guests,
+  TYPES,
+  PLANS,
+  EXTRA_GUEST_FEE,
+  esc,
+  money,
+  round,
+  parseDate,
+  nightsOf,
+  today,
+});
 
 const bookingOn = (room, a, b) => bookings().find((x) => x.room === room && parseDate(x.in) < b && a < parseDate(x.out));
 const freeRooms = (t, a, b) => t.rooms.filter((r) => !OUT_OF_SERVICE.includes(r) && !bookingOn(r, a, b));
@@ -241,5 +273,6 @@ if ($('arrivals')) {
   $('arrivals').innerHTML = arrive.map((b) => `<tr><td>${esc(b.ref)}</td><td>${esc(b.guest)}</td><td>${TYPES.find((t) => t.id === b.type).name}</td><td><span class="pill ${b.status === 'Pending' ? 'pending' : 'available'}">${esc(b.status)}</span></td></tr>`).join('') || empty;
   $('departures').innerHTML = leave.map((b) => `<tr><td>${esc(b.guest)}</td><td>${b.room}</td><td>${money(b.receipt ? 0 : b.total)}</td><td><span class="pill ${b.receipt ? 'available' : 'pending'}">${b.receipt ? 'Settled' : 'Open'}</span></td></tr>`).join('') || empty;
   $('board').innerHTML = rooms.map((r, i) => `<span class="${states[i]}">${r}</span>`).join('');
+}
 }
 

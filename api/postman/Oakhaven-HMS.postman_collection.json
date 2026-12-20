@@ -1,0 +1,201 @@
+{
+  "info": {
+    "name": "Oakhaven Hotel Management System API",
+    "description": "Postman collection for local API, Supabase-backed front desk workflows, and PayMongo test mode.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "apiOrigin", "value": "http://localhost:3000" },
+    { "key": "baseUrl", "value": "http://localhost:3000/api/v1" },
+    { "key": "email", "value": "" },
+    { "key": "password", "value": "" },
+    { "key": "accessToken", "value": "" },
+    { "key": "guestId", "value": "" },
+    { "key": "reservationId", "value": "" },
+    { "key": "checkoutId", "value": "" }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
+  },
+  "item": [
+    {
+      "name": "Health and Authentication",
+      "item": [
+        {
+          "name": "Health",
+          "request": { "method": "GET", "url": "{{apiOrigin}}/health" }
+        },
+        {
+          "name": "Sign in",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"email\":\"{{email}}\",\"password\":\"{{password}}\"}" },
+            "url": "{{baseUrl}}/auth/session"
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "if (pm.response.code === 200) {",
+                "  const body = pm.response.json();",
+                "  pm.collectionVariables.set('accessToken', body.accessToken);",
+                "}"
+              ]
+            }
+          }]
+        }
+      ]
+    },
+    {
+      "name": "Reference Data",
+      "item": [
+        { "name": "Countries", "request": { "method": "GET", "url": "{{baseUrl}}/reference/countries" } },
+        { "name": "Nationalities", "request": { "method": "GET", "url": "{{baseUrl}}/reference/nationalities" } },
+        { "name": "Philippines regions", "request": { "method": "GET", "url": "{{baseUrl}}/reference/countries/PH/regions" } },
+        { "name": "Region cities", "request": { "method": "GET", "url": "{{baseUrl}}/reference/regions/{{regionId}}/cities" } },
+        { "name": "City postal codes", "request": { "method": "GET", "url": "{{baseUrl}}/reference/cities/{{cityId}}/postal-codes" } }
+      ]
+    },
+    {
+      "name": "Guests and Rooms",
+      "item": [
+        { "name": "Search guests", "request": { "method": "GET", "url": "{{baseUrl}}/guests?q=sample" } },
+        {
+          "name": "Create guest (multipart)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Idempotency-Key", "value": "guest-{{$guid}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "guest", "type": "text", "value": "{\"namePrefix\":\"\",\"firstName\":\"Jamie\",\"middleName\":null,\"lastName\":\"Sample\",\"nameSuffix\":\"\",\"gender\":\"Other\",\"birthDate\":\"1990-01-01\",\"nationality\":\"Filipino\",\"guestEmail\":\"jamie@example.com\",\"countryCode\":\"+63\",\"phoneNumber\":\"9171234567\",\"country\":\"Philippines\",\"countryCodeISO\":\"PH\",\"province\":\"Laguna\",\"city\":\"Calamba\",\"zip\":\"4027\",\"street\":\"123 Sample Road\",\"idType\":\"Passport\",\"idNumber\":\"AB-12345\",\"idExpiry\":null,\"notes\":\"\"}" },
+                { "key": "frontId", "type": "file", "src": "" },
+                { "key": "backId", "type": "file", "src": "", "disabled": true }
+              ]
+            },
+            "url": "{{baseUrl}}/guests"
+          }
+        },
+        {
+          "name": "Room availability",
+          "request": { "method": "GET", "url": "{{baseUrl}}/rooms/availability?checkIn=2027-01-10&checkOut=2027-01-12" }
+        },
+        { "name": "Front desk dashboard", "request": { "method": "GET", "url": "{{baseUrl}}/dashboard/front-desk" } }
+      ]
+    },
+    {
+      "name": "Reservations",
+      "item": [
+        {
+          "name": "Create reservation",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Idempotency-Key", "value": "reservation-{{$guid}}" }],
+            "body": { "mode": "raw", "raw": "{\"guestId\":\"{{guestId}}\",\"room\":101,\"checkIn\":\"2027-01-10\",\"checkOut\":\"2027-01-12\",\"adults\":2,\"childrenUnder6\":0,\"childrenOver6\":0,\"extraGuests\":0,\"plan\":\"Dream Vacation\"}" },
+            "url": "{{baseUrl}}/reservations"
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "if (pm.response.code === 201) {",
+                "  const body = pm.response.json();",
+                "  pm.collectionVariables.set('reservationId', body.reservation.id);",
+                "}"
+              ]
+            }
+          }]
+        },
+        { "name": "List reservations", "request": { "method": "GET", "url": "{{baseUrl}}/reservations" } },
+        { "name": "Reservation details", "request": { "method": "GET", "url": "{{baseUrl}}/reservations/{{reservationId}}" } },
+        { "name": "Payment quote", "request": { "method": "GET", "url": "{{baseUrl}}/reservations/{{reservationId}}/payments/quote" } },
+        { "name": "Check in", "request": { "method": "POST", "url": "{{baseUrl}}/reservations/{{reservationId}}/check-in" } },
+        { "name": "Check out", "request": { "method": "POST", "url": "{{baseUrl}}/reservations/{{reservationId}}/check-out" } },
+        {
+          "name": "Transfer room",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"toRoom\":102,\"reason\":\"Guest request\"}" },
+            "url": "{{baseUrl}}/reservations/{{reservationId}}/transfer"
+          }
+        },
+        {
+          "name": "Extend stay",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"nights\":1,\"reason\":\"Guest requested one additional night\"}" },
+            "url": "{{baseUrl}}/reservations/{{reservationId}}/extend"
+          }
+        },
+        {
+          "name": "Cancel reservation",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"reason\":\"Guest cancellation request\"}" },
+            "url": "{{baseUrl}}/reservations/{{reservationId}}/cancel"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Payments and PayMongo Test Mode",
+      "item": [
+        {
+          "name": "Cash payment",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Idempotency-Key", "value": "cash-{{$guid}}" }],
+            "body": { "mode": "raw", "raw": "{\"amountCents\":100000}" },
+            "url": "{{baseUrl}}/reservations/{{reservationId}}/payments/cash"
+          }
+        },
+        {
+          "name": "Create PayMongo checkout session",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Idempotency-Key", "value": "paymongo-{{$guid}}" }],
+            "body": { "mode": "raw", "raw": "{\"serviceOnly\":false}" },
+            "url": "{{baseUrl}}/reservations/{{reservationId}}/payments/paymongo/checkout-sessions"
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "if (pm.response.code === 201) {",
+                "  const body = pm.response.json();",
+                "  pm.collectionVariables.set('checkoutId', body.checkoutId);",
+                "}"
+              ]
+            }
+          }]
+        },
+        { "name": "PayMongo checkout status", "request": { "method": "GET", "url": "{{baseUrl}}/payments/paymongo/checkout-sessions/{{checkoutId}}" } }
+      ]
+    },
+    {
+      "name": "Services",
+      "item": [
+        { "name": "Service catalog", "request": { "method": "GET", "url": "{{baseUrl}}/services" } },
+        { "name": "Reservation service requests", "request": { "method": "GET", "url": "{{baseUrl}}/reservations/{{reservationId}}/services" } },
+        {
+          "name": "Add service requests",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Idempotency-Key", "value": "services-{{$guid}}" }],
+            "body": { "mode": "raw", "raw": "{\"items\":[{\"serviceId\":\"breakfast\",\"quantity\":2}],\"note\":\"\"}" },
+            "url": "{{baseUrl}}/reservations/{{reservationId}}/services"
+          }
+        }
+      ]
+    }
+  ]
+}

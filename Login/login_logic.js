@@ -58,6 +58,10 @@ function togglePassword() {
 }
 
 async function authenticate(email, password) {
+  if (window.HMSApi?.enabled()) {
+    const session = await window.HMSApi.session.signIn(email, password);
+    return { role: session.role };
+  }
   await new Promise((resolve) => setTimeout(resolve, 600)); 
   const role = DEMO_ACCOUNTS[email];
   if (role && password === DEMO_PASSWORD) return { role };
@@ -92,9 +96,17 @@ async function handleSubmit(event) {
     say(`Signed in as ${role}. Redirecting…`, "ok");
     window.location.href = home;
 
-  } catch {
+  } catch (error) {
     setLoading(false);
-    say(TEXT.badLogin, "err");
+    const isApiError = error instanceof window.HMSApi?.ApiError;
+    say(
+      isApiError && error.code === "staff_not_provisioned"
+        ? error.message
+        : isApiError && error.status >= 500
+          ? "Sign-in service is temporarily unavailable. Try again later."
+          : TEXT.badLogin,
+      "err"
+    );
     const fails = Number(localStorage.getItem('fails')) + 1;
     localStorage.setItem('fails', fails % 5);
     if (fails >= 5) { localStorage.setItem('lockedUntil', Date.now() + 5 * 60000); say('Too many attempts. Sign in is locked for 5 minutes.', "err"); }
@@ -103,7 +115,8 @@ async function handleSubmit(event) {
   }
 }
 
-sessionStorage.removeItem("role"); // opening this page signs out
+if (window.HMSApi?.enabled()) window.HMSApi.session.clear();
+else sessionStorage.removeItem("role");
 
 const SLIDES = [
   "../img/front.svg",

@@ -1,3 +1,10 @@
+if (window.HMSApi?.enabled()) {
+  window.HMSRemote.dispatch().catch((error) => {
+    console.error(error);
+    const message = document.getElementById("formMsg");
+    if (message) message.textContent = error.message || "Unable to load room-transfer data.";
+  });
+} else {
 /* room-transfer.js - Room Transfer page. Needs frontdesk-data.js loaded first.
 
    URL options:
@@ -143,3 +150,4 @@
   renderRooms();
   renderConfirm();
 })();
+}
