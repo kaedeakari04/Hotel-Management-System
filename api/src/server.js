@@ -6,8 +6,9 @@ import { createClient } from "@supabase/supabase-js";
 const requiredEnv = [
   "SUPABASE_URL",
   "SUPABASE_ANON_KEY",
-  "SUPABASE_SERVICE_ROLE_KEY",
+  "SUPABASE_SERVICE_ROLE_KEY"
 ];
+
 for (const name of requiredEnv) {
   if (!process.env[name]) throw new Error(`Missing required environment variable: ${name}`);
 }
@@ -23,7 +24,10 @@ const adminSupabase = createClient(supabaseUrl, process.env.SUPABASE_SERVICE_ROL
 });
 const bucket = process.env.GUEST_DOCUMENT_BUCKET || "guest-documents";
 const maxUploadBytes = Number(process.env.MAX_UPLOAD_BYTES || 5 * 1024 * 1024);
-const paymongoBase = (process.env.PAYMONGO_API_BASE || "https://api.paymongo.com/v1").replace(/\/$/, "");
+const paymongoBase = (
+  process.env.PAYMONGO_API_BASE ||
+  "https://api.paymongo.com/v1"
+).replace(/\/$/, "");
 const paymongoMethods = (process.env.PAYMONGO_METHODS || "card,gcash,paymaya,qrph")
   .split(",").map((value) => value.trim()).filter(Boolean);
 
@@ -173,14 +177,54 @@ function bearerToken(req) {
 async function authenticate(req, _res, next) {
   try {
     const token = bearerToken(req);
-    const { data, error } = await publicSupabase.auth.getUser(token);
-    if (error || !data.user) throw new HttpError(401, "unauthorized", "Session is invalid or expired.");
-    const { data: profile, error: profileError } = await adminSupabase
-      .from("staff_profiles").select("id,role,active").eq("id", data.user.id).maybeSingle();
-    if (profileError) throwIfError(profileError);
-    if (!profile || !profile.active) throw new HttpError(403, "staff_not_provisioned", "Ask the manager to provision your staff account.");
-    req.staff = { id: data.user.id, email: data.user.email, role: profile.role };
+
+    const { data, error } =
+      await publicSupabase.auth.getUser(token);
+
+    if (error || !data.user) {
+      throw new HttpError(
+        401,
+        "unauthorized",
+        "Session is invalid or expired."
+      );
+    }
+
+    const { data: staff, error: staffError } =
+      await adminSupabase
+        .from("users")
+        .select(`
+          user_id,
+          auth_user_id,
+          email,
+          account_status,
+          role_id,
+          roles (
+            role_name
+          )
+        `)
+        .eq("auth_user_id", data.user.id)
+        .maybeSingle();
+
+    throwIfError(staffError);
+
+    if (!staff || staff.account_status?.toLowerCase() !== "active") {
+      throw new HttpError(
+        403,
+        "staff_not_provisioned",
+        "Your staff account is inactive or not provisioned."
+      );
+    }
+
+    req.staff = {
+      id: staff.user_id,
+      authUserId: data.user.id,
+      email: staff.email,
+      roleId: staff.role_id,
+      role: staff.roles?.role_name
+    };
+
     next();
+
   } catch (error) {
     next(error);
   }
@@ -214,24 +258,26 @@ const upload = multer({
 });
 
 function mapReservation(row) {
+  if (row?.bookingReference && row?.id) return row; // Phase 3 RPC returns normalized JSON
+  const total = Number(row.total_amount ?? 0);
   return {
-    id: row.id,
+    id: row.reservation_id,
+    bookingReference: row.booking_reference,
     guestId: row.guest_id,
-    guest: row.guest?.first_name ? `${row.guest.first_name} ${row.guest.last_name}` : row.guest_name,
-    type: row.room?.room_type || row.room_type,
-    room: row.room?.room_number || row.room_number,
-    arrive: row.check_in,
-    depart: row.check_out,
-    checkIn: row.check_in,
-    checkOut: row.check_out,
-    paid: row.payment_status === "paid",
-    status: row.status,
-    paymentStatus: row.payment_status,
-    total: Number(row.total_cents) / 100,
-    totalCents: row.total_cents,
-    revision: row.revision,
+    guest: row.guest?.full_name || [row.guest?.first_name, row.guest?.last_name].filter(Boolean).join(' '),
+    type: row.room?.room_type?.type_name ?? null,
+    room: row.room?.room_number ?? null,
+    arrive: row.check_in_date,
+    depart: row.check_out_date,
+    checkIn: row.check_in_date,
+    checkOut: row.check_out_date,
+    status: row.booking_status,
+    total,
+    totalCents: Math.round(total * 100),
+    paid: false // Payment status must be computed from bills/payments in a later phase.
   };
 }
+
 
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
@@ -250,63 +296,293 @@ app.use((req, res, next) => {
   next();
 });
 
-app.post("/api/v1/webhooks/paymongo", express.raw({ type: "application/json", limit: "1mb" }), asyncRoute(async (req, res) => {
-  const secret = process.env.PAYMONGO_WEBHOOK_SECRET;
-  if (!secret) throw new HttpError(503, "webhook_not_configured", "PayMongo webhook is not configured.");
-  const signature = req.get("PayMongo-Signature") || "";
-  const values = Object.fromEntries(signature.split(",").map((part) => part.trim().split("=", 2)));
-  const timestamp = values.t;
-  const testSignature = values.te;
-  if (!timestamp || !testSignature || !Buffer.isBuffer(req.body)) {
-    throw new HttpError(400, "invalid_signature", "Invalid PayMongo signature header.");
-  }
-  const timestampSeconds = Number(timestamp);
-  if (!Number.isInteger(timestampSeconds) || Math.abs(Date.now() / 1000 - timestampSeconds) > 300) {
-    throw new HttpError(400, "stale_signature", "PayMongo webhook signature is outside the allowed time window.");
-  }
-  const signedPayload = Buffer.concat([Buffer.from(`${timestamp}.`), req.body]);
-  const expected = crypto.createHmac("sha256", secret).update(signedPayload).digest("hex");
-  const provided = Buffer.from(testSignature, "hex");
-  const calculated = Buffer.from(expected, "hex");
-  if (provided.length !== calculated.length || !crypto.timingSafeEqual(provided, calculated)) {
-    throw new HttpError(400, "invalid_signature", "PayMongo signature verification failed.");
-  }
-  const event = JSON.parse(req.body.toString("utf8"));
-  const eventId = event?.data?.id;
-  if (!eventId) throw new HttpError(400, "invalid_event", "PayMongo event is missing its ID.");
-  const eventType = event?.data?.attributes?.type;
-  const checkoutId = event?.data?.attributes?.data?.id;
-  let confirmedPaymentId = "";
-  if (eventType === "checkout_session.payment.paid" && checkoutId) {
-    const secretKey = process.env.PAYMONGO_SECRET_KEY;
-    if (!secretKey?.startsWith("sk_test_")) {
-      throw new HttpError(503, "paymongo_test_key_required", "PayMongo test mode is not configured.");
+app.post(
+  "/api/v1/webhooks/paymongo",
+  express.raw({ type: "application/json", limit: "1mb" }),
+  asyncRoute(async (req, res) => {
+
+    const secret = process.env.PAYMONGO_WEBHOOK_SECRET;
+
+    if (!secret) {
+      throw new HttpError(
+        503,
+        "webhook_not_configured",
+        "PayMongo webhook is not configured."
+      );
     }
-    const providerResponse = await fetch(`${paymongoBase}/checkout_sessions/${encodeURIComponent(checkoutId)}`, {
-      headers: {
-        Authorization: `Basic ${Buffer.from(`${secretKey}:`).toString("base64")}`,
-        Accept: "application/json",
-      },
+
+    // Verify webhook signature
+    const signature = req.get("PayMongo-Signature") || "";
+
+    const values = Object.fromEntries(
+      signature.split(",").map(part =>
+        part.trim().split("=", 2)
+      )
+    );
+
+    const timestamp = values.t;
+    const testSignature = values.te;
+
+    if (
+      !timestamp ||
+      !testSignature ||
+      !Buffer.isBuffer(req.body)
+    ) {
+      throw new HttpError(
+        400,
+        "invalid_signature",
+        "Invalid PayMongo signature header."
+      );
+    }
+
+    const timestampSeconds = Number(timestamp);
+
+    if (
+      !Number.isInteger(timestampSeconds) ||
+      Math.abs(Date.now() / 1000 - timestampSeconds) > 300
+    ) {
+      throw new HttpError(
+        400,
+        "stale_signature",
+        "PayMongo webhook signature is outside the allowed time window."
+      );
+    }
+
+    const signedPayload = Buffer.concat([
+      Buffer.from(`${timestamp}.`),
+      req.body
+    ]);
+
+    const expected = crypto
+      .createHmac("sha256", secret)
+      .update(signedPayload)
+      .digest("hex");
+
+    if (!/^[a-f0-9]{64}$/i.test(testSignature)) {
+      throw new HttpError(
+        400,
+        "invalid_signature",
+        "Invalid PayMongo signature."
+      );
+    }
+
+    const provided = Buffer.from(testSignature, "hex");
+    const calculated = Buffer.from(expected, "hex");
+
+    if (
+      provided.length !== calculated.length ||
+      !crypto.timingSafeEqual(provided, calculated)
+    ) {
+      throw new HttpError(
+        400,
+        "invalid_signature",
+        "PayMongo signature verification failed."
+      );
+    }
+
+    // Parse webhook event
+    let event;
+
+    try {
+      event = JSON.parse(req.body.toString("utf8"));
+    } catch {
+      throw new HttpError(
+        400,
+        "invalid_event",
+        "Invalid PayMongo webhook JSON."
+      );
+    }
+
+    const eventId = event?.data?.id;
+    const eventType = event?.data?.attributes?.type;
+    const checkoutId = event?.data?.attributes?.data?.id;
+
+    if (!eventId) {
+      throw new HttpError(
+        400,
+        "invalid_event",
+        "PayMongo event is missing its ID."
+      );
+    }
+
+    // Only settle confirmed checkout payments
+    if (eventType !== "checkout_session.payment.paid") {
+      return res.status(200).json({
+        received: true,
+        ignored: true
+      });
+    }
+
+    if (!checkoutId) {
+      throw new HttpError(
+        422,
+        "invalid_checkout",
+        "PayMongo checkout ID is missing."
+      );
+    }
+
+    // Retrieve stored checkout
+    const { data: checkout, error: checkoutError } =
+      await adminSupabase
+        .from("paymongo_checkouts")
+        .select("*")
+        .eq("checkout_id", checkoutId)
+        .maybeSingle();
+
+    throwIfError(checkoutError);
+
+    if (!checkout) {
+      throw new HttpError(
+        404,
+        "checkout_not_found",
+        "PayMongo checkout was not found."
+      );
+    }
+
+    // Service-only integration for this phase
+    if (checkout.service_only !== true) {
+      throw new HttpError(
+        409,
+        "booking_settlement_not_ready",
+        "Booking PayMongo settlement is not enabled."
+      );
+    }
+
+    // Verify payment directly with PayMongo
+    const secretKey = process.env.PAYMONGO_SECRET_KEY;
+
+    if (!secretKey?.startsWith("sk_test_")) {
+      throw new HttpError(
+        503,
+        "paymongo_test_key_required",
+        "PayMongo test mode is not configured."
+      );
+    }
+
+    const providerResponse = await fetch(
+      `${paymongoBase}/checkout_sessions/${encodeURIComponent(checkoutId)}`,
+      {
+        headers: {
+          Authorization:
+            `Basic ${Buffer.from(`${secretKey}:`).toString("base64")}`,
+          Accept: "application/json"
+        }
+      }
+    );
+
+    const checkoutResult = await providerResponse
+      .json()
+      .catch(() => null);
+
+    if (!providerResponse.ok) {
+      throw new HttpError(
+        502,
+        "paymongo_status_failed",
+        "Unable to verify PayMongo checkout status."
+      );
+    }
+
+    const providerCheckout = checkoutResult?.data;
+const attributes = providerCheckout?.attributes;
+
+console.log("[PAYMONGO VERIFICATION]", {
+  checkoutId: providerCheckout?.id,
+  checkoutStatus: attributes?.status,
+  livemode: attributes?.livemode,
+  paymentCount: Array.isArray(attributes?.payments)
+    ? attributes.payments.length
+    : 0,
+  payments: Array.isArray(attributes?.payments)
+    ? attributes.payments.map(payment => ({
+        id: payment?.id,
+        status: payment?.attributes?.status,
+        amount: payment?.attributes?.amount,
+        currency: payment?.attributes?.currency
+      }))
+    : []
+});
+
+    if (providerCheckout?.id !== checkoutId) {
+      throw new HttpError(
+        409,
+        "checkout_mismatch",
+        "PayMongo checkout ID does not match."
+      );
+    }
+
+    if (attributes?.livemode !== false) {
+      throw new HttpError(
+        409,
+        "invalid_payment_mode",
+        "Expected a PayMongo test payment."
+      );
+    }
+
+    // Find a confirmed paid payment
+    const paidPayment = (attributes?.payments || []).find(
+      payment =>
+        payment?.attributes?.status === "paid"
+    );
+
+    if (!paidPayment?.id) {
+      throw new HttpError(
+        409,
+        "payment_not_paid",
+        "PayMongo has not confirmed this payment."
+      );
+    }
+
+    const providerAmount = Number(
+      paidPayment.attributes.amount
+    );
+
+    if (
+      !Number.isSafeInteger(providerAmount) ||
+      providerAmount !== Number(checkout.amount_cents)
+    ) {
+      throw new HttpError(
+        409,
+        "payment_amount_mismatch",
+        "PayMongo payment amount does not match the hotel checkout."
+      );
+    }
+
+    if (paidPayment.attributes.currency !== "PHP") {
+      throw new HttpError(
+        409,
+        "currency_mismatch",
+        "PayMongo payment currency does not match."
+      );
+    }
+
+    // Atomically settle payment in Supabase
+    const { data: result, error: settlementError } =
+      await adminSupabase.rpc("complete_paymongo_payment", {
+        p_checkout_id: checkoutId,
+        p_payment_id: paidPayment.id,
+        p_event_id: eventId,
+        p_payload: event
+      });
+
+    if (settlementError) {
+      console.error("[PAYMONGO SETTLEMENT ERROR]", {
+        code: settlementError.code,
+        message: settlementError.message,
+        details: settlementError.details,
+        hint: settlementError.hint
+      });
+    }
+
+    throwIfError(settlementError);
+
+    console.log("[PAYMONGO PAYMENT]", result);
+
+    return res.status(200).json({
+      received: true
     });
-    const checkoutResult = await providerResponse.json().catch(() => null);
-    if (!providerResponse.ok) throw new HttpError(502, "paymongo_status_failed", "Unable to verify PayMongo checkout status.");
-    const attributes = checkoutResult?.data?.attributes;
-    if (attributes?.status !== "paid") throw new HttpError(409, "payment_not_paid", "PayMongo has not confirmed this payment.");
-    confirmedPaymentId = attributes.payments?.[0]?.id || attributes.payment_intent?.id || "";
-  }
-  const { data: inserted, error } = await adminSupabase.rpc("record_paymongo_event", { p_event_id: eventId, p_payload: event });
-  throwIfError(error);
-  if (!inserted) return res.status(200).json({ received: true, duplicate: true });
-  if (eventType === "checkout_session.payment.paid" && checkoutId) {
-    const { error: completeError } = await adminSupabase.rpc("complete_paymongo_payment", {
-      p_checkout_id: checkoutId,
-      p_payment_id: confirmedPaymentId,
-      p_event_id: eventId,
-    });
-    throwIfError(completeError);
-  }
-  res.status(200).json({ received: true });
-}));
+
+  })
+);
 
 app.use(express.json({ limit: "1mb", type: "application/json" }));
 app.get("/health", (_req, res) => res.json({ ok: true, service: "oakhaven-hms-api" }));
@@ -332,19 +608,49 @@ app.post("/api/v1/auth/session", asyncRoute(async (req, res) => {
   }
   const { data, error } = await publicSupabase.auth.signInWithPassword({ email, password });
   if (error || !data.session) throw new HttpError(401, "invalid_credentials", "Email or password is incorrect.");
-  const { data: profile, error: profileError } = await adminSupabase.from("staff_profiles")
-    .select("role,active").eq("id", data.user.id).maybeSingle();
-  throwIfError(profileError);
-  if (!profile?.active) {
-    throw new HttpError(403, "staff_not_provisioned", "Ask the manager to provision your staff account.");
-  }
-  res.json({
-    accessToken: data.session.access_token,
-    refreshToken: data.session.refresh_token,
-    expiresAt: data.session.expires_at,
-    role: profile.role,
-    user: { id: data.user.id, email: data.user.email },
+  const { data: profile, error: profileError } =
+  await adminSupabase
+    .from("users")
+    .select(`
+      user_id,
+      account_status,
+      roles (
+        role_name
+      )
+    `)
+    .eq("auth_user_id", data.user.id)
+    .maybeSingle();
+
+if (profileError) {
+  console.error("Staff login database error:", {
+    code: profileError.code,
+    message: profileError.message,
+    details: profileError.details,
+    hint: profileError.hint
   });
+
+  throwIfError(profileError);
+}
+
+if (!profile || profile.account_status?.toLowerCase() !== "active") {
+  throw new HttpError(
+    403,
+    "staff_not_provisioned",
+    "Your staff account is inactive or not provisioned."
+  );
+}
+  res.json({
+  accessToken: data.session.access_token,
+  refreshToken: data.session.refresh_token,
+  expiresAt: data.session.expires_at,
+  role: profile.roles?.role_name,
+  user: {
+    id: profile.user_id,
+    authUserId: data.user.id,
+    email: data.user.email
+  }
+});
+
 }));
 
 app.post("/api/v1/auth/refresh", asyncRoute(async (req, res) => {
@@ -398,13 +704,35 @@ app.get("/api/v1/reference/cities/:cityId/postal-codes", asyncRoute(async (req, 
 
 app.get("/api/v1/guests", asyncRoute(async (req, res) => {
   const query = searchTerm(req.query.q);
-  let request = adminSupabase.from("guests")
-    .select("id,first_name,middle_name,last_name,email,phone,birth_date,nationality")
-    .order("created_at", { ascending: false }).limit(100);
-  if (query) request = request.or(`first_name.ilike.%${query}%,last_name.ilike.%${query}%,email.ilike.%${query}%,phone.ilike.%${query}%`);
+
+  let request = adminSupabase
+    .from("guests")
+    .select(
+      "guest_id,guest_code,full_name,first_name,middle_name,last_name,email,contact_number,birth_date,nationality,created_at"
+    )
+    .order("created_at", { ascending: false })
+    .limit(100);
+
+  if (query) {
+    request = request.or(
+      `first_name.ilike.%${query}%,last_name.ilike.%${query}%,email.ilike.%${query}%,contact_number.ilike.%${query}%`
+    );
+  }
+
   const { data, error } = await request;
+
+if (error) {
+  console.error("Guest Listing Database Error:", {
+    code: error.code,
+    message: error.message,
+    details: error.details,
+    hint: error.hint
+  });
+
   throwIfError(error);
-  res.json({ guests: data || [] });
+}
+
+res.json({ guests: data || [] });
 }));
 
 app.post("/api/v1/guests", idempotencyRequired, upload.fields([
@@ -477,6 +805,49 @@ app.post("/api/v1/guests", idempotencyRequired, upload.fields([
   }
 }));
 
+// ==========================================
+// PHASE 5.4 - GET ALL HOTEL ROOMS
+// ==========================================
+
+app.get("/api/v1/rooms", asyncRoute(async (req, res) => {
+
+  const { data, error } = await adminSupabase
+    .from("rooms")
+    .select(`
+      room_id,
+      room_number,
+      room_status,
+      room_types (
+        type_name
+      )
+    `)
+    .order("room_number", { ascending: true });
+
+  if (error) {
+    console.error("ROOM INVENTORY ERROR:", {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint
+    });
+
+    throwIfError(error);
+  }
+
+  const rooms = (data || []).map(room => ({
+    roomId: room.room_id,
+    roomNumber: room.room_number,
+    roomStatus: room.room_status,
+    roomType: room.room_types?.type_name || "Unknown"
+  }));
+
+  res.json({
+    rooms,
+    total: rooms.length
+  });
+
+}));
+
 app.get("/api/v1/rooms/availability", asyncRoute(async (req, res) => {
   const checkIn = clean(req.query.checkIn, 10);
   const checkOut = clean(req.query.checkOut, 10);
@@ -490,18 +861,28 @@ app.get("/api/v1/rooms/availability", asyncRoute(async (req, res) => {
   res.json({ rooms: data || [] });
 }));
 
-app.get("/api/v1/reservations", asyncRoute(async (req, res) => {
-  const status = clean(req.query.status, 20);
+app.get('/api/v1/reservations', asyncRoute(async (req, res) => {
+  const status = clean(req.query.status, 30);
   const search = searchTerm(req.query.q);
-  let query = adminSupabase.from("reservations")
-    .select("*,guest:guests(first_name,last_name),room:rooms(room_number,room_type)")
-    .order("check_in").limit(500);
-  if (status) query = query.eq("status", status);
-  if (search) query = query.or(`id.ilike.%${search}%,guest_name.ilike.%${search}%`);
+  let query = adminSupabase.from('reservations')
+    .select('*,guest:guests(full_name,first_name,last_name),room:rooms(room_number,room_type:room_types(type_name))')
+    .order('check_in_date').limit(500);
+  if (status) query = query.eq('booking_status', status);
+  if (search) query = query.ilike('booking_reference', `%${search}%`);
   const { data, error } = await query;
+  if (error) {
+  console.error("RESERVATIONS DATABASE ERROR:", {
+    code: error.code,
+    message: error.message,
+    details: error.details,
+    hint: error.hint
+  });
+
   throwIfError(error);
+}
   res.json({ reservations: (data || []).map(mapReservation) });
 }));
+
 app.post("/api/v1/reservations", idempotencyRequired, asyncRoute(async (req, res) => {
   const input = validateReservation({ ...req.body, idempotencyKey: idempotencyKey(req) });
   const { data, error } = await adminSupabase.rpc("create_reservation", {
@@ -518,7 +899,7 @@ app.post("/api/v1/reservations", idempotencyRequired, asyncRoute(async (req, res
     p_actor_id: req.staff.id,
   });
   throwIfError(error);
-  res.status(201).json({ reservation: mapReservation(data) });
+  res.status(201).json({ reservation: data });
 }));
 app.get("/api/v1/reservations/:id/payments/quote", asyncRoute(async (req, res) => {
   const serviceOnly = req.query.serviceOnly === "true";
@@ -533,14 +914,1652 @@ app.get("/api/v1/reservations/:id/payments/quote", asyncRoute(async (req, res) =
     description: data.description,
   });
 }));
-app.get("/api/v1/reservations/:id", asyncRoute(async (req, res) => {
-  const { data, error } = await adminSupabase.from("reservations")
-    .select("*,guest:guests(*),room:rooms(*)")
-    .eq("id", req.params.id).maybeSingle();
+
+app.get('/api/v1/reservations/:id', asyncRoute(async (req, res) => {
+  if (!/^\d+$/.test(req.params.id)) throw new HttpError(422,'validation_error','Reservation ID must be numeric.');
+  const { data, error } = await adminSupabase.from('reservations')
+    .select('*,guest:guests(*),room:rooms(room_number,room_type:room_types(type_name))')
+    .eq('reservation_id', req.params.id).maybeSingle();
   throwIfError(error);
-  if (!data) throw new HttpError(404, "not_found", "Reservation not found.");
+  if (!data) throw new HttpError(404,'not_found','Reservation not found.');
   res.json({ reservation: mapReservation(data), guest: data.guest, room: data.room });
 }));
+
+// ==========================================
+// PHASE 5 - HOUSEKEEPING API
+// ==========================================
+
+// GET ALL HOUSEKEEPING TASKS
+app.get("/api/v1/housekeeping", asyncRoute(async (req, res) => {
+
+  const { data, error } = await adminSupabase
+    .from("housekeeping")
+    .select(`
+      task_id,
+      room_id,
+      user_id,
+      task_type,
+      priority,
+      task_status,
+      scheduled_date,
+      assigned_staff_name,
+      cleaning_notes,
+      inspected_by,
+      inspected_at,
+      inspection_result,
+      inspection_notes,
+      approved_by,
+      approved_at,
+      rooms (
+        room_number,
+        room_status
+      )
+    `)
+    .order("task_id", { ascending: false });
+
+  if (error) {
+    console.error("HOUSEKEEPING DATABASE ERROR:", {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint
+    });
+
+    throwIfError(error);
+  }
+
+  res.json({
+    tasks: data || []
+  });
+
+}));
+
+// ==========================================
+// PHASE 5.10 - HOUSEKEEPING INSPECTION HISTORY
+// ==========================================
+
+app.get(
+  "/api/v1/housekeeping/:id/inspection-history",
+  asyncRoute(async (req, res) => {
+
+    const taskId = Number(req.params.id);
+
+    if (!Number.isSafeInteger(taskId) || taskId <= 0) {
+      throw new HttpError(
+        422,
+        "validation_error",
+        "Invalid housekeeping task ID."
+      );
+    }
+
+    // Verify housekeeping task exists
+    const { data: task, error: taskError } =
+      await adminSupabase
+        .from("housekeeping")
+        .select("task_id, room_id")
+        .eq("task_id", taskId)
+        .maybeSingle();
+
+    throwIfError(taskError);
+
+    if (!task) {
+      throw new HttpError(
+        404,
+        "not_found",
+        "Housekeeping task not found."
+      );
+    }
+
+    // Retrieve inspection history
+    const { data, error } = await adminSupabase
+      .from("housekeeping_inspection_history")
+      .select(`
+        history_id,
+        task_id,
+        inspection_result,
+        inspection_notes,
+        inspected_by,
+        inspected_at,
+        recorded_at
+      `)
+      .eq("task_id", taskId)
+      .order("inspected_at", { ascending: false });
+
+    throwIfError(error);
+
+    res.json({
+      taskId,
+      inspections: data || []
+    });
+
+  })
+);
+
+// ==========================================
+// PHASE 5 - CREATE HOUSEKEEPING TASK
+// ==========================================
+
+app.post("/api/v1/housekeeping", asyncRoute(async (req, res) => {
+
+  const {
+    roomId,
+    taskType,
+    priority,
+    assignedStaffName,
+    scheduledDate,
+    cleaningNotes
+  } = req.body || {};
+
+  const fields = {};
+
+  const roomIdNumber = Number(roomId);
+
+  if (!Number.isSafeInteger(roomIdNumber) || roomIdNumber <= 0) {
+    fields.roomId = "Select a valid room.";
+  }
+
+  const cleanTaskType = clean(taskType, 101);
+  const cleanPriority = clean(priority, 41);
+  const cleanStaffName = clean(assignedStaffName, 151);
+  const cleanNotes = clean(cleaningNotes, 500);
+
+  if (!cleanTaskType || cleanTaskType.length > 100) {
+    fields.taskType = "Task type is required (maximum 100 characters).";
+  }
+
+  if (!["low", "medium", "high"].includes(cleanPriority.toLowerCase())) {
+    fields.priority = "Priority must be low, medium, or high.";
+  }
+
+  if (!cleanStaffName || cleanStaffName.length > 150) {
+    fields.assignedStaffName = "Enter a valid assigned staff name.";
+  }
+
+  let schedule = null;
+
+  if (scheduledDate !== undefined && scheduledDate !== null && scheduledDate !== "") {
+    if (
+      typeof scheduledDate !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(scheduledDate) ||
+      !validISODate(scheduledDate)
+    ) {
+      fields.scheduledDate = "Use a valid YYYY-MM-DD date.";
+    } else {
+      schedule = scheduledDate;
+    }
+  }
+
+  if (Object.keys(fields).length > 0) {
+    throw new HttpError(
+      422,
+      "validation_error",
+      "Housekeeping validation failed.",
+      fields
+    );
+  }
+
+  // Verify room exists
+  const { data: room, error: roomError } = await adminSupabase
+    .from("rooms")
+    .select("room_id, room_number, room_status")
+    .eq("room_id", roomIdNumber)
+    .maybeSingle();
+
+  throwIfError(roomError);
+
+  if (!room) {
+    throw new HttpError(
+      404,
+      "room_not_found",
+      "The selected room does not exist."
+    );
+  }
+
+  // Check for unfinished housekeeping tasks
+  const { data: existingTasks, error: taskError } = await adminSupabase
+    .from("housekeeping")
+    .select("task_id")
+    .eq("room_id", roomIdNumber)
+    .in("task_status", ["pending", "in_progress"])
+    .limit(1);
+
+  throwIfError(taskError);
+
+  if (existingTasks?.length) {
+    throw new HttpError(
+      409,
+      "housekeeping_conflict",
+      "This room already has an unfinished housekeeping task."
+    );
+  }
+
+  // Create housekeeping task
+  const { data, error } = await adminSupabase
+    .from("housekeeping")
+    .insert({
+      room_id: roomIdNumber,
+      task_type: cleanTaskType,
+      priority: cleanPriority.toLowerCase(),
+      task_status: "pending",
+      assigned_staff_name: cleanStaffName,
+      scheduled_date: schedule,
+      cleaning_notes: cleanNotes || null
+    })
+    .select()
+    .single();
+
+  if (error) {
+    console.error("HOUSEKEEPING CREATE ERROR:", {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint
+    });
+
+    throwIfError(error);
+  }
+
+  res.status(201).json({
+    message: "Housekeeping task created successfully.",
+    task: data
+  });
+
+}));
+
+// ==========================================
+// PHASE 5 - UPDATE HOUSEKEEPING TASK STATUS
+// ==========================================
+
+app.patch("/api/v1/housekeeping/:id/status", asyncRoute(async (req, res) => {
+
+  const taskId = Number(req.params.id);
+  const newStatus = clean(req.body?.status, 30).toLowerCase();
+
+  if (!Number.isSafeInteger(taskId) || taskId <= 0) {
+    throw new HttpError(
+      422,
+      "validation_error",
+      "Invalid housekeeping task ID."
+    );
+  }
+
+  const allowedStatuses = [
+    "in_progress",
+    "cleaned"
+  ];
+
+  if (!allowedStatuses.includes(newStatus)) {
+    throw new HttpError(
+      422,
+      "validation_error",
+      "Invalid housekeeping status.",
+      {
+        status: "Choose in_progress or cleaned."
+      }
+    );
+  }
+
+  // Retrieve existing task
+  const { data: task, error: taskError } = await adminSupabase
+    .from("housekeeping")
+    .select("task_id, task_status")
+    .eq("task_id", taskId)
+    .maybeSingle();
+
+  throwIfError(taskError);
+
+  if (!task) {
+    throw new HttpError(
+      404,
+      "not_found",
+      "Housekeeping task not found."
+    );
+  }
+
+  const currentStatus = task.task_status;
+
+  // Enforce valid status transitions
+  const transitions = {
+    pending: "in_progress",
+    in_progress: "cleaned"
+  };
+
+  if (transitions[currentStatus] !== newStatus) {
+    throw new HttpError(
+      409,
+      "invalid_status_transition",
+      `Cannot change housekeeping status from ${currentStatus} to ${newStatus}.`
+    );
+  }
+
+  // Update only if status has not changed
+  const { data, error } = await adminSupabase
+    .from("housekeeping")
+    .update({
+      task_status: newStatus
+    })
+    .eq("task_id", taskId)
+    .eq("task_status", currentStatus)
+    .select()
+    .maybeSingle();
+
+  throwIfError(error);
+
+  if (!data) {
+    throw new HttpError(
+      409,
+      "status_conflict",
+      "Housekeeping task was modified by another request."
+    );
+  }
+
+  res.json({
+    message: "Housekeeping status updated successfully.",
+    task: data
+  });
+
+}));
+
+// ==========================================
+// PHASE 5 - HOUSEKEEPING ROOM INSPECTION
+// ==========================================
+
+app.post("/api/v1/housekeeping/:id/inspect", asyncRoute(async (req, res) => {
+
+  const taskId = Number(req.params.id);
+
+  const inspectionResult = clean(
+    req.body?.inspectionResult,
+    20
+  ).toLowerCase();
+
+  const inspectionNotes = clean(
+    req.body?.inspectionNotes,
+    1000
+  );
+
+  // Validate task ID
+  if (!Number.isSafeInteger(taskId) || taskId <= 0) {
+    throw new HttpError(
+      422,
+      "validation_error",
+      "Invalid housekeeping task ID."
+    );
+  }
+
+  // Validate inspection result
+  if (!["passed", "failed"].includes(inspectionResult)) {
+    throw new HttpError(
+      422,
+      "validation_error",
+      "Inspection result must be passed or failed."
+    );
+  }
+
+  // Retrieve housekeeping task
+  const { data: task, error: taskError } = await adminSupabase
+    .from("housekeeping")
+    .select("task_id, room_id, task_status, inspection_result")
+    .eq("task_id", taskId)
+    .maybeSingle();
+
+  throwIfError(taskError);
+
+  if (!task) {
+    throw new HttpError(
+      404,
+      "not_found",
+      "Housekeeping task not found."
+    );
+  }
+
+  // Only cleaned tasks can be inspected
+  if (task.task_status !== "cleaned") {
+    throw new HttpError(
+      409,
+      "inspection_not_allowed",
+      "Housekeeping task must be cleaned before inspection."
+    );
+  }
+
+  // Prevent duplicate inspection
+  if (task.inspection_result !== null) {
+    throw new HttpError(
+      409,
+      "already_inspected",
+      "This housekeeping task has already been inspected."
+    );
+  }
+
+  // Save inspection
+  const { data, error } = await adminSupabase
+    .from("housekeeping")
+    .update({
+      inspection_result: inspectionResult,
+      inspection_notes: inspectionNotes || null,
+      inspected_by: req.staff.id,
+      inspected_at: new Date().toISOString()
+    })
+    .eq("task_id", taskId)
+    .eq("task_status", "cleaned")
+    .is("inspection_result", null)
+    .select()
+    .maybeSingle();
+
+  throwIfError(error);
+
+  if (!data) {
+    throw new HttpError(
+      409,
+      "inspection_conflict",
+      "This task was already inspected or modified."
+    );
+  }
+
+  res.json({
+    message: "Housekeeping inspection recorded successfully.",
+    task: data
+  });
+
+}));
+
+// ==========================================
+// PHASE 5.9 - HOUSEKEEPING REWORK
+// ==========================================
+
+app.patch(
+  "/api/v1/housekeeping/:id/rework",
+  asyncRoute(async (req, res) => {
+
+    const taskId = Number(req.params.id);
+
+    if (!Number.isSafeInteger(taskId) || taskId <= 0) {
+      throw new HttpError(
+        422,
+        "validation_error",
+        "Invalid housekeeping task ID."
+      );
+    }
+
+    // Retrieve existing task
+    const { data: task, error: taskError } =
+      await adminSupabase
+        .from("housekeeping")
+        .select(`
+          task_id,
+          room_id,
+          task_status,
+          inspection_result,
+          approved_by,
+          approved_at
+        `)
+        .eq("task_id", taskId)
+        .maybeSingle();
+
+    throwIfError(taskError);
+
+    if (!task) {
+      throw new HttpError(
+        404,
+        "not_found",
+        "Housekeeping task not found."
+      );
+    }
+
+    // Rework is allowed only after a failed inspection
+    if (
+      task.task_status !== "cleaned" ||
+      task.inspection_result !== "failed"
+    ) {
+      throw new HttpError(
+        409,
+        "rework_not_allowed",
+        "Only cleaned tasks with failed inspections can be reworked."
+      );
+    }
+
+    // Approved tasks cannot be reopened
+    if (
+      task.approved_by !== null ||
+      task.approved_at !== null
+    ) {
+      throw new HttpError(
+        409,
+        "already_approved",
+        "Approved housekeeping tasks cannot be reopened."
+      );
+    }
+
+    // Prevent another active task for the same room
+    const { data: activeTasks, error: activeError } =
+      await adminSupabase
+        .from("housekeeping")
+        .select("task_id")
+        .eq("room_id", task.room_id)
+        .in("task_status", ["pending", "in_progress"])
+        .neq("task_id", taskId)
+        .limit(1);
+
+    throwIfError(activeError);
+
+    if (activeTasks?.length) {
+      throw new HttpError(
+        409,
+        "housekeeping_conflict",
+        "This room already has another active housekeeping task."
+      );
+    }
+
+    // Reset inspection and return task to cleaning
+    const { data, error } = await adminSupabase
+      .from("housekeeping")
+      .update({
+        task_status: "in_progress",
+
+        inspection_result: null,
+        inspection_notes: null,
+        inspected_by: null,
+        inspected_at: null,
+
+        approved_by: null,
+        approved_at: null
+      })
+      .eq("task_id", taskId)
+      .eq("task_status", "cleaned")
+      .eq("inspection_result", "failed")
+      .is("approved_by", null)
+      .is("approved_at", null)
+      .select()
+      .maybeSingle();
+
+    throwIfError(error);
+
+    if (!data) {
+      throw new HttpError(
+        409,
+        "rework_conflict",
+        "Housekeeping task was already modified."
+      );
+    }
+
+    res.json({
+      message: "Housekeeping task returned for rework.",
+      task: data
+    });
+
+  })
+);
+
+// ==========================================
+// PHASE 5 - HOUSEKEEPING APPROVAL
+// ==========================================
+
+app.post("/api/v1/housekeeping/:id/approve", asyncRoute(async (req, res) => {
+
+  const taskId = Number(req.params.id);
+
+  if (!Number.isSafeInteger(taskId) || taskId <= 0) {
+    throw new HttpError(
+      422,
+      "validation_error",
+      "Invalid housekeeping task ID."
+    );
+  }
+
+  // Receptionist approval
+  if (req.staff.role !== "Receptionist") {
+    throw new HttpError(
+      403,
+      "forbidden",
+      "Only Receptionists can approve housekeeping tasks."
+    );
+  }
+
+  const { data: task, error: taskError } = await adminSupabase
+    .from("housekeeping")
+    .select(
+      "task_id, room_id, task_status, inspection_result, approved_by"
+    )
+    .eq("task_id", taskId)
+    .maybeSingle();
+
+  throwIfError(taskError);
+
+  if (!task) {
+    throw new HttpError(
+      404,
+      "not_found",
+      "Housekeeping task not found."
+    );
+  }
+
+  if (
+    task.task_status !== "cleaned" ||
+    task.inspection_result !== "passed"
+  ) {
+    throw new HttpError(
+      409,
+      "approval_not_allowed",
+      "Task must be cleaned and pass inspection before approval."
+    );
+  }
+
+  if (task.approved_by !== null) {
+    throw new HttpError(
+      409,
+      "already_approved",
+      "This housekeeping task has already been approved."
+    );
+  }
+
+  const { data, error } = await adminSupabase
+    .from("housekeeping")
+    .update({
+      approved_by: req.staff.id,
+      approved_at: new Date().toISOString()
+    })
+    .eq("task_id", taskId)
+    .eq("task_status", "cleaned")
+    .eq("inspection_result", "passed")
+    .is("approved_by", null)
+    .select()
+    .maybeSingle();
+
+  throwIfError(error);
+
+  if (!data) {
+    throw new HttpError(
+      409,
+      "approval_conflict",
+      "This housekeeping task was already approved or modified."
+    );
+  }
+
+  res.json({
+    message: "Housekeeping task approved successfully.",
+    task: data
+  });
+
+}));
+
+// ==========================================
+// PHASE 6 - MAINTENANCE / REPAIR REQUESTS API
+// ==========================================
+
+const maintenanceStatuses = [
+  "pending",
+  "in_progress",
+  "completed"
+];
+
+const maintenanceUrgencies = [
+  "Emergency",
+  "High",
+  "Normal",
+  "Low"
+];
+
+const maintenanceTypes = [
+  "Plumbing",
+  "Electrical",
+  "Aircon",
+  "Furniture",
+  "TV / Appliance",
+  "Other"
+];
+
+function maintenanceId(value) {
+  const id = Number(value);
+
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    throw new HttpError(
+      422,
+      "validation_error",
+      "Invalid maintenance report ID."
+    );
+  }
+
+  return id;
+}
+
+// ==========================================
+// GET ALL REPAIR REQUESTS
+// ==========================================
+
+app.get(
+  "/api/v1/maintenance",
+  asyncRoute(async (req, res) => {
+
+    const { data, error } = await adminSupabase
+      .from("maintenance_reports")
+      .select(`
+        report_id,
+        room_id,
+        user_id,
+        incident_type,
+        description,
+        urgency_level,
+        report_status,
+        report_category,
+        title,
+        reported_at,
+        assigned_personnel,
+        resolution_notes,
+        resolved_at,
+        verified_by,
+        verified_at,
+        rooms (
+          room_number,
+          room_status
+        )
+      `)
+      .eq("report_category", "repair")
+      .order("reported_at", { ascending: false })
+      .limit(500);
+
+    throwIfError(error);
+
+    res.json({
+      reports: data || []
+    });
+
+  })
+);
+
+// ==========================================
+// GET SINGLE REPAIR REQUEST
+// ==========================================
+
+app.get(
+  "/api/v1/maintenance/:id",
+  asyncRoute(async (req, res) => {
+
+    const reportId = maintenanceId(req.params.id);
+
+    const { data, error } = await adminSupabase
+      .from("maintenance_reports")
+      .select(`
+        *,
+        rooms (
+          room_number,
+          room_status
+        )
+      `)
+      .eq("report_id", reportId)
+      .eq("report_category", "repair")
+      .maybeSingle();
+
+    throwIfError(error);
+
+    if (!data) {
+      throw new HttpError(
+        404,
+        "not_found",
+        "Repair request not found."
+      );
+    }
+
+    res.json({
+      report: data
+    });
+
+  })
+);
+
+// ==========================================
+// CREATE REPAIR REQUEST
+// ==========================================
+
+app.post(
+  "/api/v1/maintenance",
+  asyncRoute(async (req, res) => {
+
+    const body = req.body || {};
+    const fields = {};
+
+    const roomId = Number(body.roomId);
+
+    const issueType = clean(body.issueType, 100);
+    const description = clean(body.description, 400);
+    const urgency = clean(body.urgency, 30);
+    const assignedPersonnel = clean(
+      body.assignedPersonnel,
+      100
+    );
+
+    if (!Number.isSafeInteger(roomId) || roomId <= 0) {
+      fields.roomId = "Select a valid room.";
+    }
+
+    if (!maintenanceTypes.includes(issueType)) {
+      fields.issueType = "Select a valid issue type.";
+    }
+
+    if (description.length < 10) {
+      fields.description =
+        "Description must contain at least 10 characters.";
+    }
+
+    if (!maintenanceUrgencies.includes(urgency)) {
+      fields.urgency = "Select a valid urgency level.";
+    }
+
+    if (
+      assignedPersonnel &&
+      !["Joy", "Ken", "Joel", "Mia"].includes(assignedPersonnel)
+    ) {
+      fields.assignedPersonnel =
+        "Select a valid staff member.";
+    }
+
+    if (Object.keys(fields).length) {
+      throw new HttpError(
+        422,
+        "validation_error",
+        "Repair request validation failed.",
+        fields
+      );
+    }
+
+    // Verify room exists
+    const { data: room, error: roomError } =
+      await adminSupabase
+        .from("rooms")
+        .select("room_id, room_number, room_status")
+        .eq("room_id", roomId)
+        .maybeSingle();
+
+    throwIfError(roomError);
+
+    if (!room) {
+      throw new HttpError(
+        404,
+        "room_not_found",
+        "The selected room does not exist."
+      );
+    }
+
+    // Prevent duplicate open repairs of the same type
+    const { data: existing, error: existingError } =
+      await adminSupabase
+        .from("maintenance_reports")
+        .select("report_id")
+        .eq("report_category", "repair")
+        .eq("room_id", roomId)
+        .eq("incident_type", issueType)
+        .in("report_status", ["pending", "in_progress"])
+        .limit(1);
+
+    throwIfError(existingError);
+
+    if (existing?.length) {
+      throw new HttpError(
+        409,
+        "repair_conflict",
+        "An unfinished repair of this type already exists for this room."
+      );
+    }
+
+    // Save repair request
+    const { data, error } = await adminSupabase
+      .from("maintenance_reports")
+      .insert({
+        room_id: roomId,
+        user_id: req.staff.id,
+        incident_type: issueType,
+        description,
+        urgency_level: urgency,
+        report_status: "pending",
+        report_category: "repair",
+        title: `${issueType} - Room ${room.room_number}`,
+        assigned_personnel: assignedPersonnel || null
+      })
+      .select()
+      .single();
+
+    throwIfError(error);
+
+    res.status(201).json({
+      message: "Repair request created successfully.",
+      report: data
+    });
+
+  })
+);
+
+// ==========================================
+// UPDATE REPAIR STATUS
+// ==========================================
+
+app.patch(
+  "/api/v1/maintenance/:id/status",
+  asyncRoute(async (req, res) => {
+
+    const reportId = maintenanceId(req.params.id);
+
+    const newStatus = clean(
+      req.body?.status,
+      30
+    ).toLowerCase();
+
+    if (!maintenanceStatuses.includes(newStatus)) {
+      throw new HttpError(
+        422,
+        "validation_error",
+        "Invalid maintenance status.",
+        {
+          status: "Choose pending, in_progress, or completed."
+        }
+      );
+    }
+
+    const { data: report, error: reportError } =
+      await adminSupabase
+        .from("maintenance_reports")
+        .select("report_id, report_status")
+        .eq("report_id", reportId)
+        .eq("report_category", "repair")
+        .maybeSingle();
+
+    throwIfError(reportError);
+
+    if (!report) {
+      throw new HttpError(
+        404,
+        "not_found",
+        "Repair request not found."
+      );
+    }
+
+    const transitions = {
+      pending: "in_progress",
+      in_progress: "completed"
+    };
+
+    if (transitions[report.report_status] !== newStatus) {
+      throw new HttpError(
+        409,
+        "invalid_status_transition",
+        `Cannot change repair status from ${report.report_status} to ${newStatus}.`
+      );
+    }
+
+    const updates = {
+      report_status: newStatus
+    };
+
+    if (newStatus === "completed") {
+      const resolutionNotes = clean(
+        req.body?.resolutionNotes,
+        500
+      );
+
+      if (resolutionNotes.length < 10) {
+        throw new HttpError(
+          422,
+          "validation_error",
+          "Resolution notes must contain at least 10 characters.",
+          {
+            resolutionNotes: "Describe the completed repair."
+          }
+        );
+      }
+
+      updates.resolution_notes = resolutionNotes;
+      updates.resolved_at = new Date().toISOString();
+    }
+
+    const { data, error } = await adminSupabase
+      .from("maintenance_reports")
+      .update(updates)
+      .eq("report_id", reportId)
+      .eq("report_category", "repair")
+      .eq("report_status", report.report_status)
+      .select()
+      .maybeSingle();
+
+    throwIfError(error);
+
+    if (!data) {
+      throw new HttpError(
+        409,
+        "status_conflict",
+        "Repair request was modified by another request."
+      );
+    }
+
+    res.json({
+      message: "Repair status updated successfully.",
+      report: data
+    });
+
+  })
+);
+
+// ==========================================
+// PHASE 7 - CREATE INCIDENT REPORT
+// ==========================================
+
+app.post(
+  "/api/v1/incidents",
+  asyncRoute(async (req, res) => {
+
+    const body = req.body || {};
+    const fields = {};
+
+    const roomId = Number(body.roomId);
+
+    const incidentType = clean(
+      body.incidentType,
+      100
+    );
+
+    const description = clean(
+      body.description,
+      400
+    );
+
+    const urgency = clean(
+      body.urgency,
+      30
+    );
+
+    const allowedTypes = [
+      "Hazard",
+      "Damage",
+      "Injury",
+      "Fire / emergency",
+      "Guest complaint",
+      "Other"
+    ];
+
+    const allowedUrgencies = [
+      "Low",
+      "Normal"
+    ];
+
+    // Validate room
+    if (
+      !Number.isSafeInteger(roomId) ||
+      roomId <= 0
+    ) {
+      fields.roomId = "Select a valid room.";
+    }
+
+    // Validate incident type
+    if (!allowedTypes.includes(incidentType)) {
+      fields.incidentType =
+        "Select a valid incident type.";
+    }
+
+    // Validate description
+    if (
+      description.length < 10 ||
+      description.length > 400
+    ) {
+      fields.description =
+        "Description must contain 10-400 characters.";
+    }
+
+    // High and Emergency require additional safeguards
+    if (!allowedUrgencies.includes(urgency)) {
+      fields.urgency =
+        "Only Low and Normal incidents are currently supported. High and Emergency incidents require additional room safety checks.";
+    }
+
+    // Fire and injury reports need elevated handling
+    if (
+      incidentType === "Fire / emergency" ||
+      incidentType === "Injury"
+    ) {
+      fields.incidentType =
+        "This incident type requires the High/Emergency safety workflow, which is not yet enabled.";
+    }
+
+    if (Object.keys(fields).length) {
+      throw new HttpError(
+        422,
+        "validation_error",
+        "Incident validation failed.",
+        fields
+      );
+    }
+
+    // Verify room exists
+    const { data: room, error: roomError } =
+      await adminSupabase
+        .from("rooms")
+        .select(`
+          room_id,
+          room_number,
+          room_status
+        `)
+        .eq("room_id", roomId)
+        .maybeSingle();
+
+    throwIfError(roomError);
+
+    if (!room) {
+      throw new HttpError(
+        404,
+        "room_not_found",
+        "The selected room does not exist."
+      );
+    }
+
+    // Prevent duplicate open incidents
+    const { data: existing, error: existingError } =
+      await adminSupabase
+        .from("maintenance_reports")
+        .select("report_id")
+        .eq("report_category", "incident")
+        .eq("room_id", roomId)
+        .eq("incident_type", incidentType)
+        .in("report_status", [
+          "pending",
+          "in_progress"
+        ])
+        .limit(1);
+
+    throwIfError(existingError);
+
+    if (existing?.length) {
+      throw new HttpError(
+        409,
+        "incident_conflict",
+        "An open incident of this type already exists for this room."
+      );
+    }
+
+    // Create incident report
+    const { data, error } = await adminSupabase
+      .from("maintenance_reports")
+      .insert({
+        room_id: roomId,
+        user_id: req.staff.id,
+        incident_type: incidentType,
+        description,
+        urgency_level: urgency,
+        report_status: "pending",
+        report_category: "incident",
+        title: `${incidentType} - Room ${room.room_number}`
+      })
+      .select()
+      .single();
+
+    throwIfError(error);
+
+    res.status(201).json({
+      message: "Incident report created successfully.",
+      incident: data
+    });
+
+  })
+);
+
+// ==========================================
+// PHASE 7.5 - UPDATE INCIDENT STATUS
+// ==========================================
+
+app.patch(
+  "/api/v1/incidents/:id/status",
+  asyncRoute(async (req, res) => {
+
+    const reportId = Number(req.params.id);
+
+    const newStatus = clean(
+      req.body?.status,
+      30
+    ).toLowerCase();
+
+    // Validate report ID
+    if (!Number.isSafeInteger(reportId) || reportId <= 0) {
+      throw new HttpError(
+        422,
+        "validation_error",
+        "Invalid incident report ID."
+      );
+    }
+
+    // Validate status
+    const allowedStatuses = [
+      "in_progress",
+      "completed"
+    ];
+
+    if (!allowedStatuses.includes(newStatus)) {
+      throw new HttpError(
+        422,
+        "validation_error",
+        "Invalid incident status.",
+        {
+          status: "Choose in_progress or completed."
+        }
+      );
+    }
+
+    // Retrieve existing incident
+    const { data: incident, error: incidentError } =
+      await adminSupabase
+        .from("maintenance_reports")
+        .select(`
+          report_id,
+          room_id,
+          report_status,
+          report_category
+        `)
+        .eq("report_id", reportId)
+        .eq("report_category", "incident")
+        .maybeSingle();
+
+    throwIfError(incidentError);
+
+    if (!incident) {
+      throw new HttpError(
+        404,
+        "not_found",
+        "Incident report not found."
+      );
+    }
+
+    // Enforce valid status transitions
+    const transitions = {
+      pending: "in_progress",
+      in_progress: "completed"
+    };
+
+    const currentStatus = incident.report_status;
+
+    if (transitions[currentStatus] !== newStatus) {
+      throw new HttpError(
+        409,
+        "invalid_status_transition",
+        `Cannot change incident status from ${currentStatus} to ${newStatus}.`
+      );
+    }
+
+    const updates = {
+      report_status: newStatus
+    };
+
+    // Resolution notes required for completion
+    if (newStatus === "completed") {
+
+      const resolutionNotes = clean(
+        req.body?.resolutionNotes,
+        501
+      );
+
+      if (
+        resolutionNotes.length < 10 ||
+        resolutionNotes.length > 500
+      ) {
+        throw new HttpError(
+          422,
+          "validation_error",
+          "Resolution notes must contain 10-500 characters.",
+          {
+            resolutionNotes: "Describe how the incident was resolved."
+          }
+        );
+      }
+
+      updates.resolution_notes = resolutionNotes;
+      updates.resolved_at = new Date().toISOString();
+
+      // Record who verified the resolution
+      updates.verified_by = req.staff.id;
+      updates.verified_at = new Date().toISOString();
+    }
+
+    // Update only if current status has not changed
+    const { data, error } = await adminSupabase
+      .from("maintenance_reports")
+      .update(updates)
+      .eq("report_id", reportId)
+      .eq("report_category", "incident")
+      .eq("report_status", currentStatus)
+      .select()
+      .maybeSingle();
+
+    throwIfError(error);
+
+    if (!data) {
+      throw new HttpError(
+        409,
+        "status_conflict",
+        "Incident report was modified by another request."
+      );
+    }
+
+    res.json({
+      message: "Incident status updated successfully.",
+      incident: data
+    });
+
+  })
+);
+
+// ==========================================
+// PHASE 7 - INCIDENT REPORTS API
+// ==========================================
+
+// GET ALL INCIDENT REPORTS
+app.get(
+  "/api/v1/incidents",
+  asyncRoute(async (req, res) => {
+
+    const { data, error } = await adminSupabase
+      .from("maintenance_reports")
+      .select(`
+        report_id,
+        room_id,
+        user_id,
+        incident_type,
+        description,
+        urgency_level,
+        report_status,
+        report_category,
+        title,
+        reported_at,
+        assigned_personnel,
+        resolution_notes,
+        resolved_at,
+        verified_by,
+        verified_at,
+        rooms (
+          room_number,
+          room_status
+        )
+      `)
+      .eq("report_category", "incident")
+      .order("reported_at", { ascending: false })
+      .limit(500);
+
+    throwIfError(error);
+
+    res.json({
+      incidents: data || []
+    });
+
+  })
+);
+
+// ==========================================
+// PHASE 8 - LOST & FOUND API
+// ==========================================
+
+function foundItemId(value) {
+  const id = Number(value);
+
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    throw new HttpError(
+      422,
+      "validation_error",
+      "Invalid found item ID."
+    );
+  }
+
+  return id;
+}
+
+// ==========================================
+// GET ALL FOUND ITEMS
+// ==========================================
+
+app.get(
+  "/api/v1/lost-found",
+  asyncRoute(async (req, res) => {
+
+    const { data, error } = await adminSupabase
+      .from("found_items")
+      .select(`
+        *,
+        rooms (
+          room_number,
+          room_status
+        )
+      `)
+      .order("found_item_id", { ascending: false })
+      .limit(500);
+
+    throwIfError(error);
+
+    res.json({
+      items: data || []
+    });
+
+  })
+);
+
+// ==========================================
+// REGISTER FOUND ITEM
+// ==========================================
+
+app.post(
+  "/api/v1/lost-found",
+  asyncRoute(async (req, res) => {
+
+    const body = req.body || {};
+    const fields = {};
+
+    const roomId = Number(body.roomId);
+    const itemName = clean(body.itemName, 81);
+    const description = clean(body.description, 500);
+    const locationFound = clean(body.locationFound, 100);
+    const remarks = clean(body.remarks, 500);
+
+    if (!Number.isSafeInteger(roomId) || roomId <= 0) {
+      fields.roomId = "Select a valid room.";
+    }
+
+    if (itemName.length < 3 || itemName.length > 80) {
+      fields.itemName =
+        "Item name must contain 3-80 characters.";
+    }
+
+    if (!locationFound) {
+      fields.locationFound = "Location found is required.";
+    }
+
+    if (Object.keys(fields).length) {
+      throw new HttpError(
+        422,
+        "validation_error",
+        "Found item validation failed.",
+        fields
+      );
+    }
+
+    const { data: room, error: roomError } =
+      await adminSupabase
+        .from("rooms")
+        .select("room_id, room_number")
+        .eq("room_id", roomId)
+        .maybeSingle();
+
+    throwIfError(roomError);
+
+    if (!room) {
+      throw new HttpError(
+        404,
+        "room_not_found",
+        "Selected room does not exist."
+      );
+    }
+
+    const { data, error } = await adminSupabase
+      .from("found_items")
+      .insert({
+        room_id: roomId,
+        user_id: req.staff.id,
+        found_by: req.staff.id,
+        item_name: itemName,
+        description: description || null,
+        location_found: locationFound,
+        date_found: new Date().toISOString(),
+        claim_status: "unclaimed",
+        ownership_verified: false,
+        remarks: remarks || null
+      })
+      .select()
+      .single();
+
+    throwIfError(error);
+
+    res.status(201).json({
+      message: "Found item registered successfully.",
+      item: data
+    });
+
+  })
+);
+
+// ==========================================
+// VERIFY OWNERSHIP AND CLAIM ITEM
+// ==========================================
+
+app.patch(
+  "/api/v1/lost-found/:id/claim",
+  asyncRoute(async (req, res) => {
+
+    const itemId = foundItemId(req.params.id);
+
+    const claimantName = clean(
+      req.body?.claimantName,
+      100
+    );
+
+    const claimantContact = clean(
+      req.body?.claimantContact,
+      30
+    );
+
+    if (claimantName.length < 2) {
+      throw new HttpError(
+        422,
+        "validation_error",
+        "Valid claimant name is required."
+      );
+    }
+
+    if (!/^09\d{9}$/.test(claimantContact)) {
+      throw new HttpError(
+        422,
+        "validation_error",
+        "Contact number must contain 11 digits starting with 09."
+      );
+    }
+
+    if (req.body?.ownershipVerified !== true) {
+      throw new HttpError(
+        422,
+        "verification_required",
+        "Staff must confirm ownership verification before releasing the item."
+      );
+    }
+
+    const { data: item, error: itemError } =
+      await adminSupabase
+        .from("found_items")
+        .select("found_item_id, claim_status, closed_at")
+        .eq("found_item_id", itemId)
+        .maybeSingle();
+
+    throwIfError(itemError);
+
+    if (!item) {
+      throw new HttpError(
+        404,
+        "not_found",
+        "Found item not found."
+      );
+    }
+
+    if (item.claim_status !== "unclaimed" || item.closed_at) {
+      throw new HttpError(
+        409,
+        "claim_not_allowed",
+        "This item is already claimed or closed."
+      );
+    }
+
+    const now = new Date().toISOString();
+
+    const { data, error } = await adminSupabase
+      .from("found_items")
+      .update({
+        claim_status: "claimed",
+        claimant_name: claimantName,
+        claimant_contact: claimantContact,
+        ownership_verified: true,
+        verified_by: req.staff.id,
+        verified_at: now,
+        claimed_at: now
+      })
+      .eq("found_item_id", itemId)
+      .eq("claim_status", "unclaimed")
+      .is("closed_at", null)
+      .select()
+      .maybeSingle();
+
+    throwIfError(error);
+
+    if (!data) {
+      throw new HttpError(
+        409,
+        "claim_conflict",
+        "Item was already claimed or modified."
+      );
+    }
+
+    res.json({
+      message: "Found item claimed successfully.",
+      item: data
+    });
+
+  })
+);
+
+// ==========================================
+// CLOSE CLAIMED FOUND ITEM
+// ==========================================
+
+app.patch(
+  "/api/v1/lost-found/:id/close",
+  asyncRoute(async (req, res) => {
+
+    const itemId = foundItemId(req.params.id);
+
+    const { data, error } = await adminSupabase
+      .from("found_items")
+      .update({
+        closed_at: new Date().toISOString()
+      })
+      .eq("found_item_id", itemId)
+      .eq("claim_status", "claimed")
+      .eq("ownership_verified", true)
+      .is("closed_at", null)
+      .select()
+      .maybeSingle();
+
+    throwIfError(error);
+
+    if (!data) {
+      throw new HttpError(
+        409,
+        "close_not_allowed",
+        "Item does not exist, is not verified and claimed, or is already closed."
+      );
+    }
+
+    res.json({
+      message: "Found item record closed successfully.",
+      item: data
+    });
+
+  })
+);
 
 app.get("/api/v1/dashboard/front-desk", asyncRoute(async (_req, res) => {
   const { data, error } = await adminSupabase.rpc("front_desk_dashboard");
@@ -549,17 +2568,135 @@ app.get("/api/v1/dashboard/front-desk", asyncRoute(async (_req, res) => {
 }));
 
 app.get("/api/v1/services", asyncRoute(async (_req, res) => {
-  const { data, error } = await adminSupabase.from("services")
-    .select("id,name,description,unit_price_cents,active").eq("active", true).order("name");
+
+  const { data, error } = await adminSupabase
+    .from("services")
+    .select(`
+      service_id,
+      service_name,
+      category,
+      description,
+      price,
+      capacity,
+      operating_hours,
+      service_status,
+      image_url,
+      service_code
+    `)
+    .eq("service_status", "active")
+    .order("service_name");
+
+  if (error) {
+    console.error("[SERVICES API ERROR]", {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint
+    });
+  }
+
   throwIfError(error);
-  res.json({ services: data || [] });
+
+  res.json({
+    services: data || []
+  });
+
 }));
+
+
 app.get("/api/v1/reservations/:id/services", asyncRoute(async (req, res) => {
-  const { data, error } = await adminSupabase.from("service_requests")
-    .select("*").eq("reservation_id", req.params.id).order("created_at");
-  throwIfError(error);
-  res.json({ serviceRequests: data || [] });
+  console.log("[RESERVATION SERVICES] Reservation ID:", req.params.id);
+
+  const { data: requests, error: requestsError } = await adminSupabase
+    .from("service_requests")
+    .select("*")
+    .eq("reservation_id", req.params.id)
+    .order("request_id", { ascending: false });
+
+  if (requestsError) {
+    console.error("[RESERVATION SERVICES ERROR]", requestsError);
+  }
+
+  throwIfError(requestsError);
+
+  const requestIds = (requests || []).map(item => item.request_id);
+
+  if (!requestIds.length) {
+    return res.json({ serviceRequests: [] });
+  }
+
+  const { data: billLines, error: billError } = await adminSupabase
+    .from("bill_lines")
+    .select("service_request_id, paid, payment_id")
+    .in("service_request_id", requestIds);
+
+  if (billError) {
+    console.error("[SERVICE PAYMENT STATUS ERROR]", billError);
+  }
+
+  throwIfError(billError);
+
+  const paymentStatus = new Map();
+
+  for (const line of billLines || []) {
+    const key = String(line.service_request_id);
+
+    paymentStatus.set(
+      key,
+      paymentStatus.get(key) === true ||
+      line.paid === true
+    );
+  }
+
+  const serviceRequests = (requests || []).map(item => ({
+    ...item,
+    paid: paymentStatus.get(String(item.request_id)) ?? false
+  }));
+
+  res.json({ serviceRequests });
 }));
+
+app.get("/api/v1/reservations/:id/service-payments", asyncRoute(async (req, res) => {
+  const reservationId = Number(req.params.id);
+
+  if (!Number.isSafeInteger(reservationId) || reservationId <= 0) {
+    return res.status(400).json({
+      error: {
+        code: "invalid_reservation",
+        message: "Invalid reservation ID."
+      }
+    });
+  }
+
+  const { data: bills, error: billError } = await adminSupabase
+    .from("bills")
+    .select("bill_id")
+    .eq("reservation_id", reservationId);
+
+  throwIfError(billError);
+
+  const billIds = (bills || []).map(bill => bill.bill_id);
+
+  if (!billIds.length) {
+    return res.json({ payments: [] });
+  }
+
+  const { data, error } = await adminSupabase
+    .from("payments")
+    .select(
+      "payment_id,bill_id,amount,payment_method,payment_type,payment_status,payment_reference,payment_date,paid_at"
+    )
+    .in("bill_id", billIds)
+    .eq("payment_type", "service")
+    .eq("payment_status", "paid")
+    .order("payment_id", { ascending: false });
+
+  throwIfError(error);
+
+  res.json({ payments: data || [] });
+}));
+
+
 app.post("/api/v1/reservations/:id/services", idempotencyRequired, asyncRoute(async (req, res) => {
   const items = req.body?.items;
   if (!Array.isArray(items) || !items.length || items.length > 20) throw new HttpError(422, "validation_error", "Provide 1–20 service items.", { items: "Select service items." });
@@ -580,15 +2717,34 @@ app.post("/api/v1/reservations/:id/services", idempotencyRequired, asyncRoute(as
   throwIfError(error);
   res.status(201).json({ serviceRequests: data || [] });
 }));
+
 app.delete("/api/v1/reservations/:id/services/:serviceId", asyncRoute(async (req, res) => {
+  console.log("[REMOVE SERVICE] Request:", {
+    reservationId: req.params.id,
+    serviceId: req.params.serviceId,
+    actorId: req.staff.id,
+  });
+
   const { data, error } = await adminSupabase.rpc("remove_service_request", {
     p_reservation_id: req.params.id,
     p_service_id: req.params.serviceId,
     p_actor_id: req.staff.id,
   });
+
+  if (error) {
+    console.error("[REMOVE SERVICE] Supabase error:", {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint,
+    });
+  }
+
   throwIfError(error);
+
   res.json({ serviceRequest: data });
 }));
+
 
 async function createPayMongoCheckout({ reservationId, serviceOnly = false, extraMetadata = {} }) {
   const secret = process.env.PAYMONGO_SECRET_KEY;
@@ -666,18 +2822,37 @@ async function createPayMongoCheckout({ reservationId, serviceOnly = false, extr
   if (!checkout?.id || !checkout?.attributes?.checkout_url) {
     throw new HttpError(502, "paymongo_invalid_response", "PayMongo returned an invalid checkout response.");
   }
-  const { error: saveError } = await adminSupabase.from("payments").insert({
-    reservation_id: reservationId,
+  const { data: bill, error: billError } = await adminSupabase
+  .from("bills")
+  .select("bill_id")
+  .eq("reservation_id", reservationId)
+  .maybeSingle();
+
+throwIfError(billError);
+
+if (!bill) {
+  throw new HttpError(
+    404,
+    "bill_not_found",
+    "No bill found for this reservation."
+  );
+}
+
+const { error: saveError } = await adminSupabase
+  .from("paymongo_checkouts")
+  .insert({
+    checkout_id: checkout.id,
+    reservation_id: Number(reservationId),
+    bill_id: bill.bill_id,
     amount_cents: quote.amount_cents,
     currency: "PHP",
-    provider: "paymongo",
-    provider_checkout_id: checkout.id,
-    idempotency_key: key,
-    status: "pending",
     service_only: serviceOnly,
-    created_by: extraMetadata.actor_id,
+    checkout_url: checkout.attributes.checkout_url,
+    idempotency_key: key,
+    checkout_status: "pending"
   });
-  throwIfError(saveError);
+
+throwIfError(saveError);
   return { checkoutId: checkout.id, checkoutUrl: checkout.attributes.checkout_url, amountCents: quote.amount_cents };
 }
 
@@ -699,13 +2874,117 @@ app.post("/api/v1/payments/paymongo/checkout-sessions", idempotencyRequired, asy
   });
   res.status(201).json(result);
 }));
-app.get("/api/v1/payments/paymongo/checkout-sessions/:checkoutId", asyncRoute(async (req, res) => {
-  const { data, error } = await adminSupabase.from("payments")
-    .select("id,reservation_id,amount_cents,currency,status,provider_checkout_id,created_at")
-    .eq("provider_checkout_id", req.params.checkoutId).maybeSingle();
-  throwIfError(error);
-  if (!data) throw new HttpError(404, "not_found", "Checkout session not found.");
-  res.json({ checkoutId: data.provider_checkout_id, reservationId: data.reservation_id, amountCents: data.amount_cents, status: data.status });
+
+app.get(
+  "/api/v1/payments/paymongo/checkout-sessions/:checkoutId",
+  asyncRoute(async (req, res) => {
+
+    const { data, error } = await adminSupabase
+      .from("paymongo_checkouts")
+      .select(`
+        checkout_id,
+        reservation_id,
+        amount_cents,
+        currency,
+        service_only,
+        checkout_status,
+        payment_id,
+        created_at,
+        completed_at
+      `)
+      .eq("checkout_id", req.params.checkoutId)
+      .maybeSingle();
+
+    throwIfError(error);
+
+    if (!data) {
+      throw new HttpError(
+        404,
+        "not_found",
+        "Checkout session not found."
+      );
+    }
+
+    res.json({
+      checkoutId: data.checkout_id,
+      reservationId: data.reservation_id,
+      amountCents: data.amount_cents,
+      currency: data.currency,
+      serviceOnly: data.service_only,
+      status: data.checkout_status,
+      paymentId: data.payment_id,
+      createdAt: data.created_at,
+      completedAt: data.completed_at
+    });
+
+  })
+);
+
+app.get("/api/v1/reservations/:id/payments", asyncRoute(async (req, res) => {
+
+  const reservationId = Number(req.params.id);
+
+  if (!Number.isSafeInteger(reservationId) || reservationId <= 0) {
+    throw new HttpError(
+      422,
+      "validation_error",
+      "Invalid reservation ID."
+    );
+  }
+
+  const { data: bill, error: billError } = await adminSupabase
+    .from("bills")
+    .select("bill_id, reservation_id, total_amount, balance, bill_status")
+    .eq("reservation_id", reservationId)
+    .maybeSingle();
+
+  throwIfError(billError);
+
+  if (!bill) {
+    throw new HttpError(
+      404,
+      "bill_not_found",
+      "No bill found for this reservation."
+    );
+  }
+
+  const { data: payments, error: paymentError } = await adminSupabase
+    .from("payments")
+    .select(`
+      payment_id,
+      amount,
+      payment_method,
+      payment_type,
+      payment_status,
+      payment_reference,
+      payment_date,
+      paid_at
+    `)
+    .eq("bill_id", bill.bill_id)
+    .order("payment_id", { ascending: true });
+
+  throwIfError(paymentError);
+
+  res.json({
+    reservationId,
+    bill: {
+      id: bill.bill_id,
+      total: Number(bill.total_amount),
+      balance: Number(bill.balance),
+      status: bill.bill_status
+    },
+    payments: (payments || []).map(payment => ({
+      id: payment.payment_id,
+      amount: Number(payment.amount),
+      method: payment.payment_method,
+      type: payment.payment_type,
+      status: payment.payment_status,
+      reference: payment.payment_reference,
+      paymentDate: payment.payment_date,
+      paidAt: payment.paid_at
+    }))
+  });
+
 }));
 
 app.post("/api/v1/reservations/:id/payments/cash", idempotencyRequired, asyncRoute(async (req, res) => {

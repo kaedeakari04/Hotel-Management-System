@@ -26,14 +26,6 @@ const ROLE_HOME = {
   receptionist: "../Receptionist/dashboard.html",
 };
 
-//for demo --to delete once db is done
-const DEMO_ACCOUNTS = {
-  "admin@hotel.test":     "admin",
-  "reception@hotel.test": "receptionist",
-};
-const DEMO_PASSWORD = "demo1234";
-
-
 function say(text, type = "") {
   els.message.textContent = text;
   els.message.className = type;   
@@ -58,14 +50,28 @@ function togglePassword() {
 }
 
 async function authenticate(email, password) {
-  if (window.HMSApi?.enabled()) {
-    const session = await window.HMSApi.session.signIn(email, password);
-    return { role: session.role };
+
+  if (!window.HMSApi?.enabled()) {
+    throw new Error(
+      "Supabase API connection is not enabled."
+    );
   }
-  await new Promise((resolve) => setTimeout(resolve, 600)); 
-  const role = DEMO_ACCOUNTS[email];
-  if (role && password === DEMO_PASSWORD) return { role };
-  throw new Error("bad login");
+
+  const session =
+    await window.HMSApi.session.signIn(
+      email,
+      password
+    );
+
+  if (!session || !session.role) {
+    throw new Error(
+      "Authentication succeeded, but no staff role was returned."
+    );
+  }
+
+  return {
+    role: session.role
+  };
 }
 
 async function handleSubmit(event) {
@@ -84,32 +90,50 @@ async function handleSubmit(event) {
 
   try {
     const { role } = await authenticate(email, password);
-    const home = ROLE_HOME[role];
+
+    const normalizedRole = String(role || "").trim().toLowerCase();
+
+    const home = ROLE_HOME[normalizedRole];
+
 
     if (!home) {                        
       setLoading(false);
       return say(TEXT.unknownRole, "err");
     }
 
-    sessionStorage.setItem("role", role);
+    sessionStorage.setItem("role", normalizedRole);
     localStorage.removeItem("fails");
+    localStorage.removeItem("lockedUntil");
     say(`Signed in as ${role}. Redirecting…`, "ok");
     window.location.href = home;
 
-  } catch (error) {
+    } catch (error) {
     setLoading(false);
-    const isApiError = error instanceof window.HMSApi?.ApiError;
-    say(
-      isApiError && error.code === "staff_not_provisioned"
-        ? error.message
-        : isApiError && error.status >= 500
-          ? "Sign-in service is temporarily unavailable. Try again later."
-          : TEXT.badLogin,
-      "err"
-    );
-    const fails = Number(localStorage.getItem('fails')) + 1;
-    localStorage.setItem('fails', fails % 5);
-    if (fails >= 5) { localStorage.setItem('lockedUntil', Date.now() + 5 * 60000); say('Too many attempts. Sign in is locked for 5 minutes.', "err"); }
+
+    const isApiError = error instanceof window.HMSApi.ApiError;
+
+    console.error("Login error:", error);
+
+    if (!isApiError || error.status >= 500 || error.status === 429) {
+      say("Unable to connect to the login service.", "err");
+    } else if (error.code === "staff_not_provisioned") {
+      say(error.message, "err");
+    } else if (error.status === 401) {
+      say(TEXT.badLogin, "err");
+
+      const fails = Number(localStorage.getItem("fails") || 0) + 1;
+
+      if (fails >= 5) {
+        localStorage.setItem("lockedUntil", String(Date.now() + 300000));
+        localStorage.setItem("fails", "0");
+        say("Too many attempts. Sign in is locked for 5 minutes.", "err");
+      } else {
+        localStorage.setItem("fails", String(fails));
+      }
+    } else {
+      say(error.message || "Sign-in failed.", "err");
+    }
+
     els.password.value = "";
     els.password.focus();
   }

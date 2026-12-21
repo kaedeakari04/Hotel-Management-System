@@ -388,97 +388,687 @@
   }
 
   async function servicesPage() {
-    const [reservations, services] = await Promise.all([
-      api.getReservations({ status: "checked_in" }),
-      api.getServiceCatalog(),
-    ]);
-    let selected = new URLSearchParams(location.search).get("res") || "";
-    const draft = {};
-    const draw = async () => {
-      const query = $("guestSearch").value.trim().toLowerCase();
-      const list = reservations.filter((item) => !query || `${item.id} ${item.guest} ${item.room}`.toLowerCase().includes(query));
-      $("rooms").innerHTML = list.map((item) =>
-        `<button type="button" class="room-card ${selected === item.id ? "picked" : ""}" data-res="${esc(item.id)}"><b>Room ${esc(item.room)}</b><span>${esc(item.guest)}</span><span>${esc(item.id)}</span></button>`
-      ).join("") || "<p>No checked-in guests found.</p>";
-      $("items").innerHTML = services.map((service) =>
-        `<div class="svc"><b>${esc(service.name)}</b><span>${esc(service.description || "")}</span><div class="row2"><strong>${money(service.unit_price_cents)}</strong><div class="step"><button type="button" data-id="${esc(service.id)}" data-step="-1" ${!draft[service.id] ? "disabled" : ""}>-</button><em>${draft[service.id] || 0}</em><button type="button" data-id="${esc(service.id)}" data-step="1">+</button></div></div></div>`
-      ).join("");
-      $("add").disabled = !selected || !Object.values(draft).some(Boolean);
-      if (!selected) return;
-      const result = await api.getServiceRequests(selected);
-      const unpaid = result.filter((item) => item.status === "unpaid");
-      $("reqs").innerHTML = unpaid.map((item) =>
-        `<div class="req"><span>${esc(item.service_id)} x${item.quantity}<small>${esc(item.id)}</small></span><b>${money(item.amount_cents)}</b><button type="button" data-rm="${esc(item.id)}">×</button></div>`
-      ).join("") || "<p>No unpaid requests.</p>";
-      $("toPay").href = unpaid.length ? `service-payment.html?res=${encodeURIComponent(selected)}` : "#";
-      $("toPay").setAttribute("aria-disabled", unpaid.length ? "false" : "true");
-    };
-    $("guestSearch").addEventListener("input", () => draw().catch(showError));
-    $("rooms").addEventListener("click", (event) => {
-      const button = event.target.closest("[data-res]");
-      if (!button) return;
-      selected = button.dataset.res;
-      Object.keys(draft).forEach((key) => delete draft[key]);
-      draw().catch(showError);
-    });
-    $("items").addEventListener("click", (event) => {
-      const button = event.target.closest("[data-id]");
-      if (!button) return;
-      draft[button.dataset.id] = Math.min(20, Math.max(0, (draft[button.dataset.id] || 0) + Number(button.dataset.step)));
-      draw().catch(showError);
-    });
-    $("add").addEventListener("click", async () => {
-      const items = Object.entries(draft).filter(([, quantity]) => quantity > 0).map(([serviceId, quantity]) => ({ serviceId, quantity }));
-      await api.addServices(selected, items, $("note").value.trim());
-      Object.keys(draft).forEach((key) => delete draft[key]);
-      $("note").value = "";
-      await draw();
-      toast("Service requests added to the reservation.");
-    });
-    $("reqs").addEventListener("click", async (event) => {
-      const button = event.target.closest("[data-rm]");
-      if (!button) return;
-      await api.removeService(selected, button.dataset.rm);
-      await draw();
-    });
-    await draw();
+  const [reservations, services] = await Promise.all([
+    api.getReservations({ status: "checked_in" }),
+    api.getServiceCatalog()
+  ]);
+
+  const catalog = services.map(service => ({
+    id: String(service.service_id),
+    name: service.service_name,
+    description: service.description || "",
+    price: Number(service.price || 0),
+    code: service.service_code || ""
+  }));
+
+  let selected =
+    new URLSearchParams(location.search).get("res") || "";
+
+  if (
+    selected &&
+    !reservations.some(r => String(r.id) === selected)
+  ) {
+    selected = "";
   }
 
-  async function servicePaymentPage() {
-    const params = new URLSearchParams(location.search);
-    const id = params.get("res") || params.get("ref");
-    if (!id) throw new Error("Reservation reference is missing.");
-    const details = await api.request(`/reservations/${encodeURIComponent(id)}`);
-    const quote = await api.paymentQuote(id, true);
-    $("pay").hidden = false;
-    $("unpaid").hidden = true;
-    $("billTitle").textContent = `Services | ${details.reservation.guest} | Room ${details.reservation.room}`;
-    $("items").textContent = "Outstanding service requests";
-    $("due").innerHTML = `<div class="line total"><b>Amount due</b><b>${money(quote.amountCents)}</b></div>`;
-    $("simulate").hidden = true;
-    $("methods").addEventListener("click", (event) => {
-      const button = event.target.closest("[data-method]");
-      if (!button) return;
-      $("cash").hidden = button.dataset.method !== "Cash";
-      $("link").hidden = button.dataset.method === "Cash";
-    });
-    if (quote.amountCents === 0) {
-      $("status").textContent = "No service balance due";
-      $("cash").disabled = $("link").disabled = true;
+  const draft = {};
+  let requests = [];
+let busy = false;
+let loadVersion = 0;
+let serviceAmountCents = 0;
+
+  const current = () =>
+    reservations.find(r => String(r.id) === selected);
+
+  const peso = amount => money(Number(amount || 0) * 100);
+
+  function setMsg(text) {
+    $("msg").textContent = text || "";
+  }
+
+  function drawRooms() {
+    const query = $("guestSearch").value.trim().toLowerCase();
+
+    const list = reservations.filter(r =>
+      !query ||
+      `${r.id} ${r.guest} ${r.room}`
+        .toLowerCase()
+        .includes(query)
+    );
+
+    $("rooms").innerHTML = list.map(r => `
+      <button
+        type="button"
+        class="room-card ${String(r.id) === selected ? "picked" : ""}"
+        data-res="${esc(r.id)}"
+      >
+        <b>Room ${esc(r.room)}</b>
+        <span>${esc(r.guest)}</span>
+        <span>${esc(r.id)}</span>
+      </button>
+    `).join("") ||
+      '<p class="svc-empty">No checked-in guests found.</p>';
+  }
+
+  function drawHead() {
+    const r = current();
+
+    $("head").className = "svc-head" + (r ? "" : " none");
+
+    $("head").innerHTML = r
+      ? `
+        <b>Room ${esc(r.room)}</b>
+        <span>${esc(r.guest)}</span>
+        <span>${esc(r.id)}</span>
+      `
+      : "Select a room first.";
+  }
+
+  function drawCards() {
+    $("items").innerHTML = catalog.map(service => {
+      const qty = draft[service.id] || 0;
+
+      return `
+        <div class="svc">
+          <b>${esc(service.name)}</b>
+          <span>${esc(service.description)}</span>
+
+          <div class="row2">
+            <strong>${peso(service.price)}</strong>
+
+            <div class="step">
+              <button
+                type="button"
+                data-id="${esc(service.id)}"
+                data-step="-1"
+                ${!selected || busy || qty === 0 ? "disabled" : ""}
+              >-</button>
+
+              <em>${qty}</em>
+
+              <button
+                type="button"
+                class="plus"
+                data-id="${esc(service.id)}"
+                data-step="1"
+                ${!selected || busy || qty >= 20 ? "disabled" : ""}
+              >+</button>
+            </div>
+          </div>
+
+          <small>Available</small>
+        </div>
+      `;
+    }).join("");
+
+    $("add").disabled =
+      busy ||
+      !selected ||
+      !Object.values(draft).some(qty => qty > 0);
+  }
+
+  function drawRequests() {
+    const r = current();
+
+    const active = requests.filter(item =>
+      item.request_status !== "cancelled"
+    );
+
+    const total = active.reduce(
+      (sum, item) => sum + Number(item.total_amount || 0),
+      0
+    );
+
+    $("reqs").innerHTML = r
+      ? `
+        <p class="svc-cap">
+          Service requests for Room ${esc(r.room)}
+        </p>
+
+        ${active.map(item => {
+          const service = catalog.find(
+            s => s.id === String(item.service_id)
+          );
+
+          const canCancel =
+  item.request_status === "pending" &&
+  item.paid === false;
+
+const cancellationMessage =
+  item.paid === true
+    ? "This service has already been paid and can no longer be cancelled."
+    : item.request_status === "completed"
+      ? "This service has already been completed and can no longer be cancelled."
+      : "";
+
+          return `
+            <div class="req">
+              <span>
+                ${esc(service?.name || "Service")}
+                × ${esc(item.quantity)}
+
+                <small>
+  ${esc(item.service_reference)}
+  | ${esc(item.request_status)}
+  | ${item.paid === true ? "Paid" : "Unpaid"}
+</small>
+              </span>
+
+              <b>${peso(item.total_amount)}</b>
+
+              ${canCancel ? `
+  <button
+    type="button"
+    class="x"
+    data-rm="${esc(item.service_id)}"
+    ${busy ? "disabled" : ""}
+    aria-label="Cancel ${esc(service?.name || "service")}"
+  >×</button>
+` : cancellationMessage ? `
+  <span
+    class="svc-cancel-note"
+    title="${esc(cancellationMessage)}"
+  >
+    ${item.paid === true ? "Paid" : "Completed"}
+  </span>
+` : ""}
+
+            </div>
+          `;
+        }).join("") ||
+          '<p class="svc-empty">No active requests.</p>'}
+
+        ${active.length ? `
+          <div class="req-total">
+            <span>Request total</span>
+            <span>${peso(total)}</span>
+          </div>
+        ` : ""}
+      `
+      : "";
+
+    // Billing integration is not yet verified.
+    // Do not send users to payment with an unconfirmed amount.
+    const canPay = Boolean(selected && serviceAmountCents > 0);
+
+$("toPay").href = canPay
+  ? `service-payment.html?res=${encodeURIComponent(selected)}`
+  : "#";
+
+$("toPay").setAttribute(
+  "aria-disabled",
+  canPay ? "false" : "true"
+);
+
+$("toPay").title = canPay
+  ? "Pay outstanding service charges"
+  : "No unpaid service charges.";
+
+  }
+
+  function drawAll() {
+    drawRooms();
+    drawHead();
+    drawCards();
+    drawRequests();
+  }
+
+  async function loadRequests() {
+  const version = ++loadVersion;
+  const reservationId = selected;
+
+  if (!reservationId) {
+    requests = [];
+    serviceAmountCents = 0;
+    drawAll();
+    return;
+  }
+
+  const [result, quote] = await Promise.all([
+    api.getServiceRequests(reservationId),
+    api.paymentQuote(reservationId, true)
+  ]);
+
+  if (
+    version !== loadVersion ||
+    reservationId !== selected
+  ) {
+    return;
+  }
+
+  requests = result || [];
+  serviceAmountCents = Number(quote.amountCents || 0);
+
+  drawAll();
+}
+
+  $("guestSearch").addEventListener("input", drawRooms);
+
+  $("rooms").addEventListener("click", event => {
+    const button = event.target.closest("[data-res]");
+
+    if (!button || busy) return;
+
+    selected = button.dataset.res;
+
+    Object.keys(draft).forEach(key => delete draft[key]);
+
+    $("note").value = "";
+    setMsg("");
+
+    requests = [];
+serviceAmountCents = 0;
+drawAll();
+
+    loadRequests().catch(showError);
+  });
+
+  $("items").addEventListener("click", event => {
+    const button = event.target.closest("[data-id]");
+
+    if (!button || !selected || busy || button.disabled) {
+      return;
     }
-    $("cash").addEventListener("click", async () => {
-      const result = await api.cashPayment(id, quote.amountCents, true);
-      toast(`Service payment recorded: ${result.payment.receipt_number || ""}`);
+
+    const id = button.dataset.id;
+    const step = Number(button.dataset.step);
+
+    if (!catalog.some(service => service.id === id)) {
+      return;
+    }
+
+    draft[id] = Math.min(
+      20,
+      Math.max(0, (draft[id] || 0) + step)
+    );
+
+    drawCards();
+  });
+
+  $("add").addEventListener("click", async () => {
+    if (!selected || busy) return;
+
+    const items = Object.entries(draft)
+      .filter(([, quantity]) => quantity > 0)
+      .map(([serviceId, quantity]) => ({
+        serviceId,
+        quantity
+      }));
+
+    if (!items.length) {
+      setMsg("Choose at least one service.");
+      return;
+    }
+
+    const note = $("note").value.trim();
+
+    const hasOther = items.some(item =>
+      catalog.find(
+        service => service.id === item.serviceId
+      )?.code === "other"
+    );
+
+    if (hasOther && !note) {
+      setMsg("Add a note for the Other request.");
+      return;
+    }
+
+    busy = true;
+    drawCards();
+
+    try {
+      await api.addServices(selected, items, note);
+
+      Object.keys(draft).forEach(key => delete draft[key]);
+
+      $("note").value = "";
+
+      setMsg("Service request added successfully.");
+
+      await loadRequests();
+
+    } catch (error) {
+      showError(error);
+      setMsg(error.message || "Unable to add service request.");
+
+    } finally {
+      busy = false;
+      drawAll();
+    }
+  });
+
+  $("reqs").addEventListener("click", async event => {
+    const button = event.target.closest("[data-rm]");
+
+    if (!button || !selected || busy) return;
+
+    const serviceId = button.dataset.rm;
+
+    const matching = requests.filter(item =>
+      String(item.service_id) === serviceId &&
+      item.request_status === "pending"
+    );
+
+    if (matching.length !== 1) {
+      setMsg(
+        "Cannot safely cancel this service. Multiple matching requests may exist."
+      );
+      return;
+    }
+
+    busy = true;
+    drawAll();
+
+    try {
+      await api.removeService(selected, serviceId);
+
+      setMsg("Service request cancelled successfully.");
+
+      await loadRequests();
+
+    } catch (error) {
+      showError(error);
+      setMsg(error.message || "Unable to cancel request.");
+
+    } finally {
+      busy = false;
+      drawAll();
+    }
+  });
+
+  $("toPay").addEventListener("click", event => {
+  if (!selected || serviceAmountCents <= 0) {
+    event.preventDefault();
+    setMsg("No unpaid service charges for this reservation.");
+  }
+});
+
+  $("cancel").addEventListener("click", () => {
+    if (busy) return;
+
+    selected = "";
+requests = [];
+serviceAmountCents = 0;
+
+++loadVersion;
+
+    Object.keys(draft).forEach(key => delete draft[key]);
+
+    $("note").value = "";
+    $("guestSearch").value = "";
+
+    setMsg("");
+
+    history.replaceState(null, "", "services.html");
+
+    drawAll();
+  });
+
+  drawAll();
+
+  await loadRequests();
+}
+
+  async function servicePaymentPage() {
+  const params = new URLSearchParams(location.search);
+  const id = params.get("res") || params.get("ref");
+
+  if (!id) throw new Error("Reservation reference is missing.");
+
+  const [details, requests, catalog, quote] = await Promise.all([
+    api.request(`/reservations/${encodeURIComponent(id)}`),
+    api.getServiceRequests(id),
+    api.getServiceCatalog(),
+    api.paymentQuote(id, true)
+  ]);
+
+  const reservation = details.reservation;
+
+  $("pay").hidden = false;
+  $("unpaid").hidden = true;
+  $("simulate").hidden = true;
+
+  $("billTitle").textContent =
+    `Services | ${reservation.guest} | Room ${reservation.room}`;
+
+  // Only pending, unpaid services belong in the payment list.
+  const unpaid = (requests || []).filter(item =>
+    item.request_status === "pending" &&
+    item.paid === false
+  );
+
+  const serviceRows = unpaid.map(item => {
+    const service = catalog.find(s =>
+      String(s.service_id) === String(item.service_id)
+    );
+
+    return {
+      name: service?.service_name || "Service",
+      quantity: Number(item.quantity || 0),
+      amount: Number(item.total_amount || 0)
+    };
+  });
+
+  const subtotal = serviceRows.reduce(
+    (sum, item) => sum + item.amount,
+    0
+  );
+
+  // Display breakdown only. Server quote remains authoritative.
+  const serviceCharge = Math.round(subtotal * 0.10 * 100) / 100;
+  const vat = Math.round((subtotal + serviceCharge) * 0.12 * 100) / 100;
+
+  $("items").innerHTML = `
+    ${serviceRows.map(item => `
+      <div class="line">
+        <span>${esc(item.name)} × ${item.quantity}</span>
+        <span>${money(Math.round(item.amount * 100))}</span>
+      </div>
+    `).join("") || "<p>No unpaid service requests.</p>"}
+
+    ${serviceRows.length ? `
+      <div class="line">
+        <span>Subtotal</span>
+        <span>${money(Math.round(subtotal * 100))}</span>
+      </div>
+      <div class="line">
+        <span>Service Charge (10%)</span>
+        <span>${money(Math.round(serviceCharge * 100))}</span>
+      </div>
+      <div class="line">
+        <span>VAT (12%)</span>
+        <span>${money(Math.round(vat * 100))}</span>
+      </div>
+    ` : ""}
+  `;
+
+  $("due").innerHTML = `
+    <div class="line total">
+      <b>Amount due</b>
+      <b>${money(quote.amountCents)}</b>
+    </div>
+  `;
+
+  const receiptPanel = $("receipt");
+  const printButtons = [
+  $("print"),
+  $("reprint")
+].filter(Boolean);
+
+  let paid = Number(quote.amountCents) === 0;
+  let processing = false;
+
+  printButtons.forEach(button => {
+    button.disabled = true;
+    button.addEventListener("click", () => {
+      if (receiptPanel?.querySelector(".service-receipt")) {
+        window.print();
+      }
+    });
+  });
+
+  function showReceipt(payment) {
+    const reference =
+      payment.payment_reference ||
+      payment.paymentReference ||
+      null;
+
+    const paymentId =
+      payment.payment_id ||
+      payment.id ||
+      null;
+
+    const amount = Number(
+      payment.amount ?? quote.amountCents / 100
+    );
+
+    receiptPanel.innerHTML = `
+      <div class="service-receipt">
+        <h3>OAKHAVEN HOTEL</h3>
+        <p>Service Payment Record</p>
+        <hr>
+        <p><b>Guest:</b> ${esc(reservation.guest)}</p>
+        <p><b>Room:</b> ${esc(reservation.room)}</p>
+        <p><b>Reservation:</b> ${esc(id)}</p>
+        <p><b>Payment Method:</b> ${esc(
+  payment.payment_method === "paymongo" ? "PayMongo" : "Cash"
+)}</p>
+        ${paymentId ? `<p><b>Payment ID:</b> ${esc(paymentId)}</p>` : ""}
+        ${reference ? `<p><b>Reference:</b> ${esc(reference)}</p>` : ""}
+        <hr>
+        <p><b>Amount Paid:</b> ${money(Math.round(amount * 100))}</p>
+        <p><b>Status:</b> PAID</p>
+        <small>Oakhaven Hotel payment confirmation.</small>
+      </div>
+    `;
+
+    printButtons.forEach(button => {
+      button.disabled = false;
+    });
+  }
+
+  let selectedMethod = "Cash";
+
+function selectPaymentMethod(method) {
+  if (paid || processing) return;
+
+  selectedMethod = method;
+
+  // Update selected button styling
+  $("methods").querySelectorAll("[data-method]").forEach(button => {
+    const active = button.dataset.method === method;
+
+    button.classList.toggle("btn-dark", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+
+  // Show correct payment action
+  const isCash = method === "Cash";
+
+  $("cash").hidden = !isCash;
+  $("link").hidden = isCash;
+
+  // Ensure CSS does not override visibility
+  $("cash").style.display = isCash ? "" : "none";
+  $("link").style.display = isCash ? "none" : "";
+
+  $("status").textContent = "Pending";
+}
+
+$("methods").addEventListener("click", event => {
+  const button = event.target.closest("[data-method]");
+
+  if (!button) return;
+
+  selectPaymentMethod(button.dataset.method);
+});
+
+// Initialize Cash as the default payment method
+selectPaymentMethod("Cash");
+
+  if (paid) {
+  $("status").textContent = "Paid";
+  $("status").className = "pill paid";
+
+  $("cash").disabled = true;
+  $("link").disabled = true;
+  $("retry").disabled = true;
+
+  $("methods").querySelectorAll("[data-method]").forEach(button => {
+    button.disabled = true;
+  });
+
+  $("timer").textContent = "Payment already settled";
+}
+
+if (paid) {
+  try {
+    const result = await api.request(
+      `/reservations/${encodeURIComponent(id)}/service-payments`
+    );
+
+    const payments = result.payments || [];
+
+    const latestPayment = payments.find(
+      payment =>
+        payment.payment_status === "paid" &&
+        payment.payment_type === "service"
+    );
+
+    if (latestPayment) {
+      showReceipt(latestPayment);
+    }
+
+  } catch (error) {
+    console.error("[SERVICE RECEIPT ERROR]", error);
+  }
+}
+
+  $("cash").addEventListener("click", async () => {
+    if (paid || processing) return;
+
+    processing = true;
+    $("cash").disabled = true;
+
+    try {
+      const result = await api.cashPayment(
+        id,
+        quote.amountCents,
+        true
+      );
+
+      paid = true;
+
       $("status").textContent = "Paid";
       $("cash").disabled = true;
-    });
-    const startCheckout = async () => {
-      const session = await api.createPayMongoCheckout(id, true);
-      location.assign(session.checkoutUrl);
-    };
-    $("link").addEventListener("click", () => startCheckout().catch(showError));
-    $("retry").addEventListener("click", () => startCheckout().catch(showError));
-  }
+      $("link").disabled = true;
+
+      showReceipt(result.payment || {});
+      toast("Service payment recorded successfully.");
+
+    } catch (error) {
+      showError(error);
+      $("cash").disabled = false;
+    } finally {
+      processing = false;
+    }
+  });
+
+  const startCheckout = async () => {
+    if (paid) return;
+
+    const session = await api.createPayMongoCheckout(id, true);
+    location.assign(session.checkoutUrl);
+  };
+
+  $("link").addEventListener("click", () =>
+    startCheckout().catch(showError)
+  );
+
+  $("retry").addEventListener("click", () =>
+    startCheckout().catch(showError)
+  );
+}
 
   async function transferPage() {
     const reservationId = new URLSearchParams(location.search).get("res");
