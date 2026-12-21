@@ -9,6 +9,76 @@
 <script src="fit.js"></script>
 <link rel="icon" href="logo.png">
   <link rel="stylesheet" href="oak-nav.css">
+
+  <style>
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 15mm;
+  }
+
+  body {
+    background: white !important;
+    color: #222 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  #receipt,
+  #receipt * {
+    visibility: visible !important;
+  }
+
+  #receipt {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+    padding: 24px !important;
+    margin: 0 !important;
+    border: 1px solid #ddd !important;
+    background: white !important;
+    color: #222 !important;
+    font-family: Arial, sans-serif !important;
+    font-size: 12pt !important;
+    line-height: 1.6 !important;
+  }
+
+  #receipt h3 {
+    text-align: center;
+    font-size: 20pt !important;
+    margin: 0 0 4px !important;
+    color: #382116 !important;
+  }
+
+  #receipt h3 + p {
+    text-align: center;
+    margin-bottom: 20px !important;
+  }
+
+  #receipt hr {
+    border: 0 !important;
+    border-top: 1px solid #bbb !important;
+    margin: 16px 0 !important;
+  }
+
+  #receipt small {
+    display: block;
+    text-align: center;
+    margin-top: 20px;
+    color: #555 !important;
+  }
+
+  #receipt .service-receipt {
+    break-inside: avoid;
+  }
+}
+</style>
 </head>
 <body class="rsv fix">
 <script src="nav.js" data-active="services"></script>

@@ -137,3 +137,91 @@
 .err { margin: 6px 0 0; font-size: 14px; font-weight: 700; color: #a12318; }
 .hk .field input[aria-invalid="true"], .hk .field select[aria-invalid="true"], .hk .field textarea[aria-invalid="true"], #gn[aria-invalid="true"], #gc[aria-invalid="true"] { border-color: #a12318; }
 .opt input[aria-invalid="true"] + span { border-color: #a12318; }
+
+/* =====================================
+   OAKHAVEN FORM VALIDATION
+===================================== */
+
+/* Invalid inputs */
+.field input[aria-invalid="true"],
+.field select[aria-invalid="true"],
+.field textarea[aria-invalid="true"] {
+  border: 2px solid #dc2626;
+  background-color: #fff7f7;
+}
+
+/* Invalid radio-button groups */
+.hk .field:has(input[type="radio"][aria-invalid="true"]) .opts {
+  border: 1px solid #dc2626;
+  border-radius: 8px;
+  padding: 8px;
+  background-color: #fff7f7;
+}
+
+/* Highlight invalid radio options */
+.hk .opt input[aria-invalid="true"] + span {
+  border-color: #dc2626;
+  background-color: #fff7f7;
+  color: #991b1b;
+}
+
+/* Validation messages */
+.field .err {
+  display: block;
+  color: #b91c1c;
+  font-size: 12px;
+  font-weight: 500;
+  margin-top: 6px;
+  line-height: 1.5;
+}
+
+/* Focus styling */
+.field input[aria-invalid="true"]:focus,
+.field select[aria-invalid="true"]:focus,
+.field textarea[aria-invalid="true"]:focus {
+  outline: 2px solid #dc2626;
+  outline-offset: 2px;
+}
+
+/* Form-level validation message */
+.msg-line:not(:empty) {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Keep the message readable */
+.err {
+  overflow-wrap: anywhere;
+}
+
+/* =====================================
+   FIX: CLOSED LOST & FOUND RECORD
+===================================== */
+
+/* Proper spacing for the message */
+.hk .panel > p {
+    margin-top: 12px;
+    margin-bottom: 20px;
+    line-height: 1.6;
+}
+
+/* Prevent button from overlapping text */
+.hk .panel > a.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    position: relative;
+    margin-top: 8px;
+    padding: 10px 22px;
+
+    min-height: 40px;
+    text-decoration: none;
+    vertical-align: middle;
+}
+
+/* Ensure the panel contains its content */
+.hk .panel {
+    height: auto;
+    min-height: 0;
+}
